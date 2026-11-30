@@ -30,10 +30,8 @@ final class AppleMusicPlayer {
     var videoID: String? { currentTrack?.videoId }
 
     var position: Double {
-        if playingPreview, let time = previewPlayer?.currentTime() {
-            return CMTimeGetSeconds(time)
-        }
-        return player.playbackTime
+        let seconds = playingPreview ? previewPlayer?.currentTime().seconds ?? 0 : player.playbackTime
+        return seconds.isFinite ? max(0, seconds) : 0
     }
 
     func snapshot() -> [String: Any] {

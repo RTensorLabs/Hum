@@ -2,15 +2,64 @@
 
 const providerNames = {local: "On this Mac", youtube: "YouTube Music", spotify: "Spotify"};
 const accentSwatches = {
+  auto: "Palette",
   berry: "Berry",
   blue: "Blue",
   mint: "Mint",
   amber: "Amber",
   acid: "Acid Green"
 };
-const appearanceThemes = {system: "System", dark: "Black Cherry", light: "Rosewater"};
+const appearanceThemes = {system: "System", dark: "Dark", light: "Light"};
+// Each palette sets every surface, text and accent colour for both modes.
+// Contrast was checked for WCAG AA: text pairs reach at least 4.5:1.
+const palettes = {
+  classic: {name: "Black Cherry", mood: "Black Cherry at night, Rosewater by day",
+    dark: {"canvas": "#24111c", "frame": "#291621", "panel": "#341d2a", "raise": "#402534", "raise2": "#553245", "ink": "#fceaf1", "ink2": "#e8cdda", "muted": "#d9b5c6", "room-wash": "#623148", "accent": "#ffa6c2", "accent-ink": "#27101c", "pop-bg": "#341d2a"},
+    light: {"canvas": "#fff2f3", "frame": "#fae9ed", "panel": "#fff0f2", "raise": "#f4dfe6", "raise2": "#eac9d5", "ink": "#3e1930", "ink2": "#573246", "muted": "#694454", "room-wash": "#eac9d5", "accent": "#a32651", "accent-ink": "#fff8fb", "pop-bg": "#fff8fb"}},
+  rosewater: {name: "Rosewater Refined", mood: "A late-afternoon florist",
+    dark: {"canvas": "#1f0f19", "frame": "#26131f", "panel": "#301a28", "raise": "#3b2231", "raise2": "#4e2f43", "ink": "#fbe9f0", "ink2": "#e6cbd7", "muted": "#cfaabb", "room-wash": "#5a2b42", "accent": "#ff9fbd", "accent-ink": "#2a0f1d", "pop-bg": "#301a28"},
+    light: {"canvas": "#fff4f2", "frame": "#f9e8e8", "panel": "#fff8f6", "raise": "#f3dde0", "raise2": "#e7c5cc", "ink": "#36152b", "ink2": "#52303f", "muted": "#644350", "room-wash": "#e9c7d0", "accent": "#9c2152", "accent-ink": "#fff8fa", "pop-bg": "#fffafa"}},
+  whisky: {name: "Whisky & Brass", mood: "A back-room bar at 1am",
+    dark: {"canvas": "#17110d", "frame": "#1d1611", "panel": "#271d16", "raise": "#32261d", "raise2": "#43342a", "ink": "#f6ead8", "ink2": "#dccbb2", "muted": "#bfaa90", "room-wash": "#4a3520", "accent": "#e3b25a", "accent-ink": "#1d1408", "pop-bg": "#271d16"},
+    light: {"canvas": "#f7efe0", "frame": "#efe3cd", "panel": "#fbf5e8", "raise": "#e8d9bd", "raise2": "#d9c4a0", "ink": "#2a1d12", "ink2": "#4a3826", "muted": "#5e4a35", "room-wash": "#dcc7a0", "accent": "#8f2020", "accent-ink": "#fff6ea", "pop-bg": "#fdf8ee"}},
+  tidewater: {name: "Tidewater", mood: "A cold harbour at dawn",
+    dark: {"canvas": "#0a1620", "frame": "#0e1c28", "panel": "#14283a", "raise": "#1a3348", "raise2": "#254560", "ink": "#e6f1f7", "ink2": "#c3d6e2", "muted": "#9fb8c8", "room-wash": "#1d4a5e", "accent": "#5fd0d0", "accent-ink": "#06222a", "pop-bg": "#14283a"},
+    light: {"canvas": "#f1f7f9", "frame": "#e4eff3", "panel": "#f8fcfd", "raise": "#d6e6ec", "raise2": "#bdd5df", "ink": "#0f2a38", "ink2": "#2c4655", "muted": "#3f5a69", "room-wash": "#bcd8e2", "accent": "#0a6c80", "accent-ink": "#f2fcff", "pop-bg": "#fafdfe"}},
+  marquee: {name: "Marquee", mood: "A gig poster",
+    dark: {"canvas": "#0b0b0d", "frame": "#101012", "panel": "#17171a", "raise": "#202024", "raise2": "#2e2e34", "ink": "#ffffff", "ink2": "#e0e0e6", "muted": "#b4b4be", "room-wash": "#2b2a14", "accent": "#f5e642", "accent-ink": "#0b0b0d", "pop-bg": "#17171a"},
+    light: {"canvas": "#fbfaf5", "frame": "#f0efe6", "panel": "#ffffff", "raise": "#e6e4d8", "raise2": "#d0cdbd", "ink": "#0b0b0d", "ink2": "#2a2a2e", "muted": "#494950", "room-wash": "#dcdacb", "accent": "#2323d9", "accent-ink": "#ffffff", "pop-bg": "#ffffff"}},
+  newsprint: {name: "Newsprint", mood: "A Sunday arts supplement",
+    dark: {"canvas": "#141413", "frame": "#191918", "panel": "#212120", "raise": "#2a2a28", "raise2": "#3a3a37", "ink": "#efede6", "ink2": "#d3d0c6", "muted": "#aeaba0", "room-wash": "#2f3326", "accent": "#b5c78a", "accent-ink": "#1a2010", "pop-bg": "#212120"},
+    light: {"canvas": "#f3f2ee", "frame": "#eae8e2", "panel": "#f8f7f3", "raise": "#dedbd2", "raise2": "#c9c5b8", "ink": "#1f1f1d", "ink2": "#3d3d39", "muted": "#4b4b46", "room-wash": "#d6d3c6", "accent": "#4d5f3a", "accent-ink": "#f8f8f0", "pop-bg": "#faf9f6"}},
+  velvet: {name: "Velvet Booth", mood: "A late-night vinyl bar",
+    dark: {"canvas": "#120e1f", "frame": "#181329", "panel": "#211a38", "raise": "#2a2147", "raise2": "#3b305f", "ink": "#efeaff", "ink2": "#d3c9f0", "muted": "#b0a4d6", "room-wash": "#3a2a63", "accent": "#ffb454", "accent-ink": "#1f1204", "pop-bg": "#211a38"},
+    light: {"canvas": "#f6f3fb", "frame": "#ece6f6", "panel": "#fbf9fe", "raise": "#ded4ef", "raise2": "#c9bae3", "ink": "#221840", "ink2": "#3d3260", "muted": "#4c4170", "room-wash": "#d2c6ea", "accent": "#5b2fc4", "accent-ink": "#fbf8ff", "pop-bg": "#fdfcff"}},
+  forest: {name: "Forest Radio", mood: "A cabin shortwave at night",
+    dark: {"canvas": "#0e1712", "frame": "#121d17", "panel": "#19281f", "raise": "#213429", "raise2": "#2d4638", "ink": "#e9f3e6", "ink2": "#c9dcc6", "muted": "#a3bba2", "room-wash": "#25472f", "accent": "#ff9a76", "accent-ink": "#2a0f06", "pop-bg": "#19281f"},
+    light: {"canvas": "#f2f5ec", "frame": "#e6ecdc", "panel": "#f8faf3", "raise": "#d8e2c9", "raise2": "#c3d2ae", "ink": "#15281c", "ink2": "#2f4535", "muted": "#435a49", "room-wash": "#cddbb8", "accent": "#a53410", "accent-ink": "#fff8f3", "pop-bg": "#fafcf6"}},
+  clay: {name: "Clay", mood: "A terracotta studio at golden hour",
+    dark: {"canvas": "#1e120d", "frame": "#25160f", "panel": "#2f1c14", "raise": "#3b2418", "raise2": "#50321f", "ink": "#fbeadc", "ink2": "#e8cdb8", "muted": "#d0ad94", "room-wash": "#5a3320", "accent": "#ff9a62", "accent-ink": "#2a1006", "pop-bg": "#2f1c14"},
+    light: {"canvas": "#fbf1e6", "frame": "#f4e4d2", "panel": "#fff7ee", "raise": "#ecd5bd", "raise2": "#dfbf9f", "ink": "#3a1a12", "ink2": "#58352a", "muted": "#6b4538", "room-wash": "#e6c8a8", "accent": "#a83a18", "accent-ink": "#fff7f0", "pop-bg": "#fffaf4"}}
+};
+const paletteTokens = ["canvas", "frame", "panel", "raise", "raise2", "ink", "ink2", "muted", "room-wash", "accent-ink", "pop-bg"];
+function paletteCSS() {
+  const block = colours => paletteTokens.map(token => `--${token}: ${colours[token]};`).join(" ") + ` --sheet: ${colours.canvas};`;
+  return Object.entries(palettes).map(([id, palette]) =>
+    `.win[data-palette="${id}"] { ${block(palette.dark)} --pal-night: ${palette.dark.accent}; --pal-day: ${palette.light.accent}; }\n`
+    + `.win[data-palette="${id}"][data-theme="light"] { ${block(palette.light)} }`).join("\n")
+    + `\n.win[data-accent="auto"] { --accent-night: var(--pal-night); --accent-day: var(--pal-day); }`;
+}
+{
+  const style = document.createElement("style");
+  style.id = "palettes";
+  style.textContent = paletteCSS();
+  document.head.append(style);
+}
+
 const systemLight = matchMedia("(prefers-color-scheme: light)");
-let settings = {source: "local", theme: "dark", accent: "berry", history: true, ...preferences.settings};
+let settings = {source: "local", theme: "dark", palette: "classic", accent: "auto", history: true, ...preferences.settings};
+// Before palettes, Berry was the default accent. Let those settings follow the palette instead; Black Cherry's own accent is Berry.
+if (!Object.hasOwn(preferences.settings || {}, "palette") && settings.accent === "berry") settings.accent = "auto";
 let appleMusicStatus = {authorized: false, subscribed: false, hasLibrary: false, name: null};
 let appleMusicPlayback = {videoId: null, position: 0, duration: 0, playing: false, loading: false, error: null, quality: ""};
 const accounts = new Map();
@@ -24,6 +73,7 @@ let searchTimer;
 let onlineQueue = [];
 let onlineIndex = -1;
 const recordingMatches = new Map();
+const youtubeDurations = new Map();
 const feedTTL = 30 * 60 * 1000;
 
 function onlineSource() { return Object.hasOwn(providerNames, settings.source) ? settings.source : "local"; }
@@ -37,7 +87,10 @@ function setSettings(changes) {
 }
 
 function accentPreset() {
-  return Object.hasOwn(accentSwatches, settings.accent) ? settings.accent : "berry";
+  return Object.hasOwn(accentSwatches, settings.accent) ? settings.accent : "auto";
+}
+function palettePreset() {
+  return Object.hasOwn(palettes, settings.palette) ? settings.palette : "classic";
 }
 
 function applyAppearance() {
@@ -45,6 +98,7 @@ function applyAppearance() {
   const win = $("win");
   win.dataset.theme = theme === "system" ? (systemLight.matches ? "light" : "dark") : theme;
   win.dataset.accent = accentPreset();
+  win.dataset.palette = palettePreset();
   post("appearance", {theme});
 }
 
@@ -171,8 +225,16 @@ function settingsPage() {
         state.surroundRenderer ? button("surround", "Listening mode", "") : ""),
     accounts: () => appleMusicAccount() + account("youtube") + account("spotify") +
       '<p class="snote">Apple Music uses your Mac sign-in. YouTube and Spotify sign in through Hum windows.</p>',
-    appearance: () => row("Theme", "System follows your Mac’s appearance.", pills("theme", appearanceThemes))
-      + row("Accent colour", accentSwatches[accentPreset()], `<div class="accent-row" role="group" aria-label="Accent colour">${Object.entries(accentSwatches).map(([id, label]) =>
+    appearance: () => row("Mode", "System follows your Mac’s appearance.", pills("theme", appearanceThemes))
+      + row("Palette", esc(palettes[palettePreset()].name + " · " + palettes[palettePreset()].mood))
+      + `<div class="palette-grid" role="group" aria-label="Palette">${Object.entries(palettes).map(([id, palette]) => {
+        const mode = $("win").dataset.theme === "light" ? palette.light : palette.dark;
+        const chips = ["canvas", "raise2", "ink", "accent"].map(token => `<i style="background:${mode[token]}"></i>`).join("");
+        return `<button class="palette-card" data-do="setAppearance" data-k="palette" data-v="${id}" aria-pressed="${palettePreset() === id}"
+          style="--pc-bg:${mode.frame};--pc-ink:${mode.ink};--pc-muted:${mode.muted};--pc-accent:${mode.accent}">
+          <span class="palette-chips">${chips}</span><b>${esc(palette.name)}</b><small>${esc(palette.mood)}</small></button>`;
+      }).join("")}</div>`
+      + row("Accent colour", accentPreset() === "auto" ? "The palette’s own accent" : accentSwatches[accentPreset()], `<div class="accent-row" role="group" aria-label="Accent colour">${Object.entries(accentSwatches).map(([id, label]) =>
         `<button class="swatch-btn" data-do="setAppearance" data-k="accent" data-v="${id}" data-accent="${id}" aria-pressed="${accentPreset() === id}"
           aria-label="${label}" title="${label}"><i></i></button>`).join("")}</div>`),
     library: () => row("Local music", "Import files or a folder into your Hum library.",
@@ -657,8 +719,12 @@ function stepOnline(step) {
   startOnlineItem(onlineQueue[index]);
 }
 
+function onlineCatalogueDuration() {
+  return youtubeDurations.get(onlineNow?.videoId) || (onlineNow?.item.durationMs || 0) / 1000;
+}
+
 function onlineDuration() {
-  return onlinePlayback.duration || (onlineNow?.item.durationMs || 0) / 1000;
+  return onlineCatalogueDuration() || onlinePlayback.duration || 0;
 }
 
 function refreshOnlineSelection() {
@@ -746,6 +812,14 @@ window.humUI.onlinePlayback = snapshot => {
   if (!onlineNow) return;
   onlinePlayback = snapshot;
   playerBar();
+};
+window.humUI.youtubeMetadata = ({videoId, durationMs}) => {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId) || !Number.isFinite(durationMs) || durationMs <= 0) return;
+  if (youtubeDurations.size >= 256 && !youtubeDurations.has(videoId)) {
+    youtubeDurations.delete(youtubeDurations.keys().next().value);
+  }
+  youtubeDurations.set(videoId, durationMs / 1000);
+  if (onlineNow?.videoId === videoId) playerBar();
 };
 window.humUI.onlineEnded = ({videoId}) => {
   if (onlineNow?.videoId === videoId) stepOnline(1);
@@ -903,11 +977,15 @@ function roomTrack() {
   if (onlineNow) {
     const item = onlineNow.item;
     const image = providerArtwork(item.artwork);
+    const playback = onlineNow.useAppleMusic ? appleMusicPlayback : onlinePlayback;
+    // Match Android's catalogue duration. Use the player clock's duration only
+    // when the catalogue didn't report a length and we're playing the full track.
+    const duration = onlineCatalogueDuration() || (playback.source === "preview" ? 0 : playback.duration || 0);
     return {key: onlineNow.key + ":" + (onlineNow.videoId || ""), title: item.title, artist: item.artist || "", item,
       art: image ? `<img src="${esc(image)}" alt="" referrerpolicy="no-referrer">` : I.note,
       source: item.provider === "spotify" ? "Spotify pick · audio from YouTube Music" : "YouTube Music",
-      playing: onlinePlayback.playing || onlinePlayback.loading, videoId: onlineNow.videoId || videoID(item),
-      seconds: Math.floor(onlineDuration())};
+      playing: playback.playing || playback.loading, videoId: onlineNow.videoId || videoID(item),
+      seconds: Math.round(duration)};
   }
   const track = tracks.get(state.currentID);
   if (!track) return null;
@@ -919,27 +997,32 @@ function roomTrack() {
 }
 
 async function loadRoomLyrics(now) {
-  if (roomLyrics.key === now.key) return;
-  const key = now.key;
-  roomLyrics = {key, lines: [], synced: [], note: "Loading lyrics…"};
-  const synced = lrcFind({title: now.title, artist: now.artist, seconds: now.seconds}).catch(() => []);
-  const plain = now.videoId
+  const previous = roomLyrics.key === now.key ? roomLyrics : null;
+  if (previous && (!now.seconds || (previous.seconds && Math.abs(now.seconds - previous.seconds) <= 4))) return;
+
+  const plain = previous?.plain ?? (now.videoId
     ? providerRequest("youtube", "lyrics", {videoId: now.videoId}).catch(error => ({error: error.message}))
-    : Promise.resolve(null);
-  const lines = await synced;
-  if (roomLyrics.key !== key) return;
-  if (lines.length) {
-    roomLyrics = {key, lines: [], synced: lines, note: ""};
+    : Promise.resolve(null));
+  const lyrics = {key: now.key, seconds: now.seconds, lines: previous?.lines ?? [], synced: [], plain, note: "Loading lyrics…"};
+  roomLyrics = lyrics;
+  let lookupFailed = false;
+  const synced = await lrcFind(now).catch(() => { lookupFailed = true; return []; });
+  if (roomLyrics !== lyrics) return;
+  if (synced.length) {
+    lyrics.lines = [];
+    lyrics.synced = synced;
+    lyrics.note = "";
     if (view === "room") renderPage();
     return;
   }
   const result = await plain;
-  if (roomLyrics.key !== key) return;
-  if (result?.lyrics) {
-    roomLyrics.lines = String(result.lyrics).split(/\n/).map(line => line.trim());
-    roomLyrics.note = "";
+  if (roomLyrics !== lyrics) return;
+  const text = result?.lyrics?.trim();
+  if (text) {
+    lyrics.lines = text.split(/\r?\n/).map(line => line.trim());
+    lyrics.note = lookupFailed ? "Couldn’t load synced lyrics." : "No synced lyrics for this recording.";
   } else {
-    roomLyrics.note = result?.error || (now.videoId ? "No lyrics found for this song." : "No synced lyrics found for this song.");
+    lyrics.note = result?.error || (lookupFailed ? "Couldn’t load synced lyrics." : "No lyrics found for this recording.");
   }
   if (view === "room") renderPage();
 }
@@ -1037,7 +1120,7 @@ function roomPage() {
         </div>
       </div>
       <div class="lyrics-col"><div class="lyrics-heading"><h2 class="lyrics-hdr">Lyrics</h2>${englishButton}</div>
-        <p class="lyrics-translation-status" role="status"${roomLyrics.translationStatus ? "" : " hidden"}>${esc(roomLyrics.translationStatus || "")}</p>
+        <p class="lyrics-translation-status" role="status"${roomLyrics.translationStatus || roomLyrics.lines.length ? "" : " hidden"}>${esc(roomLyrics.translationStatus || roomLyrics.note)}</p>
         <div class="lyrics-scroll${roomLyrics.synced.length ? " synced" : ""}">${lyrics}</div></div>
     </div></div>`;
 }
@@ -1046,6 +1129,7 @@ function syncRoom() {
   if (view !== "room") return;
   const now = roomTrack();
   if ((now?.key || null) !== roomKey) { renderPage(); return; }
+  if (now) loadRoomLyrics(now);
   const pp = $("roomPP");
   if (pp && now) {
     pp.innerHTML = now.playing ? I.pause : I.play;
@@ -1104,6 +1188,7 @@ Object.assign(actions, {
   setAppearance: ({k, v}) => {
     if (k === "theme" && Object.hasOwn(appearanceThemes, v)) setSettings({theme: v});
     else if (k === "accent" && Object.hasOwn(accentSwatches, v)) setSettings({accent: v});
+    else if (k === "palette" && Object.hasOwn(palettes, v)) setSettings({palette: v});
     else return;
     renderPage();
     $("page").querySelector(`[data-do="setAppearance"][data-k="${k}"][data-v="${v}"]`)?.focus({preventScroll: true});

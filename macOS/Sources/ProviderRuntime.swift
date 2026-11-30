@@ -54,6 +54,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private let webData = WKWebsiteDataStore.default()
     private var spotifySigningIn = false
     var reply: ((String, [String: Any]) -> Void)?
+    var youtubeMetadata: (([String: Any]) -> Void)?
     /// Sign-in inside Hum finished: the window closed itself and Settings should verify the account.
     var signedIn: ((String) -> Void)?
     /// Sign-in ended without a connection, with a short reason for Settings.
@@ -503,6 +504,8 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             let calls = pending
             pending.removeAll()
             for (id, call) in calls { youtubeCall(id, method: call.0, args: call.1) }
+        case "event" where id == "metadata" && args.count == 2:
+            if let metadata = Self.decode(args[1]) { youtubeMetadata?(metadata) }
         case "result" where args.count == 2:
             guard activeYouTubeCalls.remove(id) != nil else { return }
             if let result = Self.decode(args[1]) {

@@ -238,7 +238,12 @@ function sidebar() {
     <p class="hint">${source === "local" ? "Your imported music." : "Your " + providerNames[source] + " library. Audio plays from YouTube Music."}</p>`;
 }
 
+let renderedView = null;
 function renderPage() {
+  // Re-rendering the same page (more results, a playback change) keeps the reader's place.
+  // Navigation sets its own scroll position after this.
+  const keepScroll = renderedView === view ? $("scroll").scrollTop : null;
+  renderedView = view;
   const error = state.error ? `<div class="error" role="status">${esc(state.error)}</div>` : "";
   const previousWave = $("rWave");
   if (previousWave) waveObserver.unobserve(previousWave);
@@ -248,6 +253,7 @@ function renderPage() {
   $("page").innerHTML = error + page();
   $("bLyr").setAttribute("aria-pressed", view === "room");
   sidebar();
+  if (keepScroll !== null) $("scroll").scrollTop = keepScroll;
   const roomWave = $("rWave");
   if (roomWave) {
     waveObserver.observe(roomWave);
@@ -467,6 +473,7 @@ function rebuildCatalogue() {
 }
 
 window.humUI = {
+  fullScreen({on}) { $("win").classList.toggle("full-screen", !!on); },
   update(snapshot) {
     const refresh = state.currentID !== snapshot.currentID || state.playing !== snapshot.playing
       || state.error !== snapshot.error || !!snapshot.tracks;

@@ -46,6 +46,12 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         }
         online.didEnd = { [weak self] id in self?.send("onlineEnded", ["videoId": id]) }
         providers.reply = { [weak self] id, result in self?.send("providerReply", ["id": id, "result": result]) }
+        providers.youtubeMetadata = { [weak self] metadata in
+            if let id = metadata["videoId"] as? String, let ms = metadata["durationMs"] as? Double {
+                self?.online.noteDuration(id, seconds: ms / 1000)
+            }
+            self?.send("youtubeMetadata", metadata)
+        }
         providers.signedIn = { [weak self] name in self?.send("providerSignedIn", ["provider": name]) }
         providers.signInProblem = { [weak self] name, message in
             self?.send("providerSignInProblem", ["provider": name, "message": message])
@@ -80,6 +86,12 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         window.contentView = webView
         window.center()
         window.setFrameAutosaveName("Hum main window")
+        // Full screen hides the window buttons, so the logo no longer needs to clear them.
+        for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.publishFullScreen() }
+            }
+        }
         webView.loadFileURL(pageURL, allowingReadAccessTo: pageURL.deletingLastPathComponent())
     }
 
@@ -149,6 +161,11 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         publishedCatalogue = nil
         publishState()
         send("onlinePlayback", online.snapshot())
+        publishFullScreen()
+    }
+
+    private func publishFullScreen() {
+        send("fullScreen", ["on": window.styleMask.contains(.fullScreen)])
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

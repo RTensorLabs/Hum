@@ -27,6 +27,9 @@ final class OnlinePlayer {
     private var soughtBeforeStart = false
     private var error: String?
     private(set) var videoID: String?
+    /// AVFoundation reports twice the real length for YouTube's fragmented MP4 audio, so the
+    /// true length comes from the file's own header or from YouTube's metadata.
+    private var knownDurations: [String: Double] = [:]
     var didChange: (() -> Void)?
     var didEnd: ((String) -> Void)?
 
@@ -48,8 +51,65 @@ final class OnlinePlayer {
         return seconds.isFinite ? max(0, seconds) : 0
     }
 
+    /// The real length of the current song, in seconds, or nil while unknown.
+    var duration: Double? {
+        let reported = player.currentItem?.duration.seconds
+        let item = reported.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        if let id = videoID, let known = knownDurations[id] { return item.map { min($0, known) } ?? known }
+        return item
+    }
+
+    /// Record YouTube's own length for a song and trim playback to it.
+    func noteDuration(_ id: String, seconds: Double) {
+        guard seconds.isFinite, seconds > 1 else { return }
+        // The file header is exact; YouTube's metadata is whole seconds, so it only fills a gap.
+        if knownDurations[id] == nil { knownDurations[id] = seconds }
+        if knownDurations.count > 64, let first = knownDurations.keys.first(where: { $0 != id }) {
+            knownDurations.removeValue(forKey: first)
+        }
+        if id == videoID { applyEndTime(); didChange?() }
+    }
+
+    private func applyEndTime() {
+        guard let item = player.currentItem, let id = videoID, let known = knownDurations[id] else { return }
+        // A second of slack: YouTube rounds its metadata length to whole seconds.
+        item.forwardPlaybackEndTime = CMTime(seconds: known + 1, preferredTimescale: 600)
+    }
+
+    /// Read the movie length from an MP4 file's mvhd box.
+    nonisolated static func headerDuration(of url: URL) -> Double? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 1 << 16) else { return nil }
+        let bytes = [UInt8](data)
+        func int(_ at: Int, _ count: Int) -> UInt64? {
+            guard at >= 0, at + count <= bytes.count else { return nil }
+            return bytes[at..<at + count].reduce(0) { $0 << 8 | UInt64($1) }
+        }
+        func find(_ type: String, from start: Int, to end: Int) -> (body: Int, end: Int)? {
+            var at = start
+            while at + 8 <= end, let size32 = int(at, 4) {
+                let name = String(decoding: bytes[at + 4..<at + 8], as: UTF8.self)
+                var header = 8, size = Int(size32)
+                if size32 == 1, let large = int(at + 8, 8) { size = Int(large); header = 16 }
+                if size32 == 0 { size = end - at }
+                guard size >= header else { return nil }
+                if name == type { return (at + header, min(end, at + size)) }
+                at += size
+            }
+            return nil
+        }
+        guard let moov = find("moov", from: 0, to: bytes.count),
+              let mvhd = find("mvhd", from: moov.body, to: moov.end),
+              let version = int(mvhd.body, 1) else { return nil }
+        let timescale = version == 1 ? int(mvhd.body + 20, 4) : int(mvhd.body + 12, 4)
+        let length = version == 1 ? int(mvhd.body + 24, 8) : int(mvhd.body + 16, 4)
+        guard let timescale, let length, timescale > 0, length > 0 else { return nil }
+        return Double(length) / Double(timescale)
+    }
+
     func snapshot() -> [String: Any] {
-        let duration = player.currentItem?.duration.seconds ?? 0
+        let duration = self.duration ?? 0
         return ["videoId": videoID as Any? ?? NSNull(), "position": position,
                 "duration": duration.isFinite ? max(0, duration) : 0,
                 "playing": player.timeControlStatus == .playing, "loading": wantsPlayback && player.timeControlStatus != .playing,
@@ -126,7 +186,7 @@ final class OnlinePlayer {
         } else {
             wantsPlayback = true
             if let item = player.currentItem {
-                if item.duration.seconds.isFinite, position >= item.duration.seconds { player.seek(to: .zero) }
+                if let duration, position >= duration - 0.25 { player.seek(to: .zero) }
                 if started {
                     player.play()
                 } else {
@@ -139,7 +199,7 @@ final class OnlinePlayer {
     }
 
     func seek(_ seconds: Double) {
-        guard let duration = player.currentItem?.duration.seconds, duration.isFinite, seconds.isFinite else { return }
+        guard let duration, seconds.isFinite else { return }
         if !started { soughtBeforeStart = true }
         player.seek(to: CMTime(seconds: min(duration, max(0, seconds)), preferredTimescale: 600))
     }
@@ -194,6 +254,9 @@ final class OnlinePlayer {
     private func startCached(_ url: URL) {
         clearItem()
         fromCache = true
+        if let videoID, let seconds = Self.headerDuration(of: url) {
+            knownDurations[videoID] = seconds
+        }
         start(AVURLAsset(url: url))
     }
 
@@ -213,7 +276,7 @@ final class OnlinePlayer {
                 Task { @MainActor in
                     guard let self, let item, item === self.player.currentItem else { return }
                     self.wantsPlayback = false
-                    self.reportHistory(seconds: item.duration.seconds)
+                    self.reportHistory(seconds: self.duration ?? item.duration.seconds)
                     self.didChange?()
                     if let videoID = self.videoID { self.didEnd?(videoID) }
                 }
@@ -227,6 +290,7 @@ final class OnlinePlayer {
         ]
         startBufferDeadline(for: item)
         player.replaceCurrentItem(with: item)
+        applyEndTime()
         if wantsPlayback { player.playImmediately(atRate: 1) }
         didChange?()
     }
