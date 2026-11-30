@@ -302,7 +302,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;heigh
       </div>
     </div>
     <div class="tools">
-      <label class="vol"><span data-ico="vol"></span><span class="sr">Volume</span><input type="range" id="vol" min="0" max="100" value="68" style="--v:68%"></label>
+      <div class="vol"><button type="button" class="ib" id="mute" data-do="toggleMute" data-ico="vol" aria-label="Mute" title="Mute"></button><input type="range" id="vol" aria-label="Volume" min="0" max="100" value="68" style="--v:68%"></div>
       <button class="ib" data-act="lyrics" id="bLyr" aria-label="Lyrics" title="Lyrics" aria-pressed="false"></button>
       <button class="ib" data-act="queue" id="bQ" aria-label="Up next" title="Up next" aria-pressed="false"></button>
     </div>
@@ -339,6 +339,7 @@ const I={
  queue:P('<path d="M4 6h16M4 11h16M4 16h8"/><path d="M15.5 14.5v6l5-3z" fill="currentColor"/>'),
  lyrics:P('<path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 9.5h8M8 13h5"/>'),
  vol:P('<path d="M4 9.5h3.5L12 5.5v13l-4.500-4H4z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>'),
+ volMuted:P('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9 6 6m0-6-6 6"/>'),
  search:P('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.200-4.200"/>'),
  home:P('<path d="m4 10.500 8-6.500 8 6.500V19a1 1 0 0 1-1 1h-4.500v-6h-5v6H5a1 1 0 0 1-1-1z"/>'),
  spark:P('<path d="M12 4l1.800 5.200L19 11l-5.200 1.800L12 18l-1.800-5.200L5 11l5.200-1.800z"/><path d="M18.500 16.500v4M16.500 18.500h4"/>'),

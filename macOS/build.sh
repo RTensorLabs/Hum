@@ -9,6 +9,7 @@ mkdir -p "$app/Contents/MacOS" "$resources"
 # Use the approved prototype's window, styling and icons without its demo catalogue.
 awk '/^<script>/{exit} /^<\/head>/{print "<link rel=\"stylesheet\" href=\"Theme.css\">"; print "<link rel=\"stylesheet\" href=\"Hum.css\">"} {print}' \
     design/hum-mac-discover.html | sed -e 's/<label class="search">/<label class="search-box">/' \
+    -e 's|<div class="logo"><svg.*</svg>hum</div>|<div class="logo"><img src="HumMark.png" alt="">hum</div>|' \
     -e 's/<button data-act="nowAlbum"/<button class="cov-btn" data-act="nowAlbum"/' > "$resources/index.html"
 awk '/^const P=/{copy=1} /^\/\* ---------- demo catalogue/{exit} copy' \
     design/hum-mac-discover.html > "$resources/Chrome.js"
@@ -27,6 +28,7 @@ cp ../app/src/main/assets/spotify/catalogue.js "$resources/spotify/"
 cp Info.plist "$app/Contents/Info.plist"
 xcrun swift tools/AppIcon.swift "$PWD/build/Hum.iconset"
 iconutil -c icns "$PWD/build/Hum.iconset" -o "$resources/Hum.icns"
+cp "$PWD/build/Hum.iconset/icon_32x32@2x.png" "$resources/HumMark.png"
 
 arch="$(uname -m)"
 dsp_flags=()
@@ -57,6 +59,7 @@ fi
 
 xcrun swiftc -swift-version 5 -O -target "$arch-apple-macosx14.0" \
     ${dsp_flags[@]+"${dsp_flags[@]}"} Sources/HumApp.swift Sources/LocalPlayer.swift Sources/StereoDownmix.swift \
-    Sources/OriginalDownmix.swift Sources/SurroundPlayback.swift Sources/ProviderRuntime.swift Sources/OnlinePlayer.swift Sources/AudioCache.swift Sources/AppleMusicPlayer.swift -o "$app/Contents/MacOS/Hum"
+    Sources/OriginalDownmix.swift Sources/SurroundPlayback.swift Sources/ProviderRuntime.swift Sources/OnlinePlayer.swift \
+    Sources/AudioCache.swift Sources/AppleMusicPlayer.swift Sources/LyricTranslation.swift -o "$app/Contents/MacOS/Hum"
 codesign --force --sign - "$app"
 printf '%s\n' "$app"

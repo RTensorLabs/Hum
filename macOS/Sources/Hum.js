@@ -18,6 +18,7 @@ function saveLibrary() {
 }
 
 let state = {tracks: [], queue: [], currentID: null, position: 0, volume: 1, playing: false, error: null};
+let lastAudibleVolume = preferences.lastAudibleVolume || 0.68;
 let onlineNow = null;
 let onlinePlayback = {videoId: null, duration: 0, position: 0, loading: false};
 let tracks = new Map();
@@ -25,6 +26,9 @@ let albums = new Map();
 let view = "home";
 let returnView = "home";
 let queueOpen = false;
+let roomQueueOpen;
+const wideRoom = matchMedia("(min-width: 1080px)");
+const isQueueOpen = () => view === "room" ? roomQueueOpen ?? wideRoom.matches : queueOpen;
 let draggedIndex = null;
 let queueFocusIndex = null;
 const labels = {home: "Home", discover: "Discover", recent: "Recently Played", saved: "Saved",
@@ -236,28 +240,79 @@ function sidebar() {
 
 function renderPage() {
   const error = state.error ? `<div class="error" role="status">${esc(state.error)}</div>` : "";
+  const previousWave = $("rWave");
+  if (previousWave) waveObserver.unobserve(previousWave);
   onlineItems.clear();
   $("page").classList.toggle("room-page", view === "room");
+  $("win").classList.toggle("in-room", view === "room");
   $("page").innerHTML = error + page();
   $("bLyr").setAttribute("aria-pressed", view === "room");
   sidebar();
-}
-
-function go(destination) {
-  if (destination !== "search") $("q").value = "";
-  if (destination !== view && !destination.startsWith("album:") && !destination.startsWith("artist:") && destination !== "search" && destination !== "room") {
-    returnView = destination;
+  const roomWave = $("rWave");
+  if (roomWave) {
+    waveObserver.observe(roomWave);
+    drawWave();
+    syncRoomLyrics();
   }
-  view = destination;
-  loadOnlineView(destination);
-  renderPage();
-  $("scroll").scrollTop = 0;
 }
 
-function queuePanel(open = queueOpen) {
-  queueOpen = open;
+let roomTransition;
+let transitionDestination;
+let roomOrigin;
+function go(destination, restore = null) {
+  const enteringRoom = destination === "room";
+  const switchingRoom = enteringRoom !== (view === "room");
+  roomTransition?.skipTransition();
+  roomTransition = null;
+  transitionDestination = null;
+  $("win").classList.toggle("room-switching", switchingRoom);
+  $("page").getAnimations().forEach(animation => animation.cancel());
+  const origin = enteringRoom && switchingRoom
+    ? {view, query: $("q").value, scrollTop: $("scroll").scrollTop} : null;
+  const navigate = () => {
+    if (origin) roomOrigin = origin;
+    else if (!enteringRoom) roomOrigin = null;
+    if (restore) $("q").value = restore.query;
+    else if (destination !== "search" && !enteringRoom) $("q").value = "";
+    if (destination !== view && !destination.startsWith("album:") && !destination.startsWith("artist:") && destination !== "search" && !enteringRoom) {
+      returnView = destination;
+    }
+    view = destination;
+    loadOnlineView(destination);
+    queuePanel();
+    renderPage();
+    $("scroll").scrollTop = restore?.scrollTop ?? 0;
+  };
+  const animate = switchingRoom && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (animate && document.startViewTransition) {
+    transitionDestination = destination;
+    const transition = document.startViewTransition(() => {
+      if (roomTransition === transition) navigate();
+    });
+    roomTransition = transition;
+    const finish = () => {
+      if (roomTransition !== transition) return;
+      roomTransition = null;
+      transitionDestination = null;
+      $("win").classList.remove("room-switching");
+    };
+    transition.finished.then(finish, finish);
+    return;
+  }
+  navigate();
+  $("win").classList.remove("room-switching");
+  if (animate) {
+    $("page").animate([
+      {opacity: 0, transform: `translateY(${enteringRoom ? 12 : -10}px)`},
+      {opacity: 1, transform: "translateY(0)"}
+    ], {duration: 360, easing: "cubic-bezier(.2, .75, .25, 1)"});
+  }
+}
+
+function queuePanel(open = isQueueOpen()) {
   $("win").classList.toggle("q-open", open);
   $("bQ").setAttribute("aria-pressed", open);
+  $("queue").inert = !open;
   if (!open) return;
   if (onlineNow) {
     renderOnlineQueue();
@@ -277,32 +332,83 @@ function queuePanel(open = queueOpen) {
   }
 }
 
-function drawWave() {
-  const track = tracks.get(state.currentID);
-  const useAppleMusic = onlineNow?.useAppleMusic && typeof appleMusicPlayback !== "undefined" && appleMusicPlayback.videoId;
-  const duration = useAppleMusic ? appleMusicPlayback.duration : (onlineNow ? onlineDuration() : track?.duration || 0);
-  const position = useAppleMusic ? appleMusicPlayback.position : (onlineNow ? onlinePlayback.position : state.position);
-  const playing = useAppleMusic ? appleMusicPlayback.playing : (onlineNow ? onlinePlayback.playing : state.playing);
-  const width = $("wave").clientWidth;
-  const x = duration ? Math.max(0, Math.min(1, position / duration)) * width : 0;
-  const amplitude = playing ? 3.6 : 0;
-  let path = "M0 10";
-  for (let i = 2; i < x; i += 2) {
-    const ease = Math.min(1, i / 14, (x - i) / 14);
-    const y = 10 + Math.sin(i / 18 * Math.PI * 2) * amplitude * ease;
-    path += ` L${i} ${y.toFixed(2)}`;
+function setQueueOpen(open) {
+  if (view === "room") roomQueueOpen = open;
+  else queueOpen = open;
+  queuePanel(open);
+}
+wideRoom.addEventListener("change", () => {
+  if (view === "room" && roomQueueOpen === undefined) queuePanel();
+});
+
+function playbackTimeline() {
+  if (onlineNow?.useAppleMusic && appleMusicPlayback.videoId) {
+    return {...appleMusicPlayback, seekAction: "seekAppleMusic"};
   }
-  $("wDone").setAttribute("d", path + ` L${x} 10`);
-  $("wRest").setAttribute("d", width - x > 8 ? `M${x + 8} 10H${width - 2}` : "");
-  $("wDot").setAttribute("cx", x);
-  $("wDot").setAttribute("cy", "10");
+  if (onlineNow) return {...onlinePlayback, duration: onlineDuration(), seekAction: "seekOnline"};
+  return {duration: tracks.get(state.currentID)?.duration || 0, position: state.position, playing: state.playing, seekAction: "seek"};
+}
+
+function drawWave() {
+  const {duration, position, playing} = playbackTimeline();
+  const draw = (wave, done, rest, dot) => {
+    const width = wave.clientWidth;
+    const x = duration ? Math.max(0, Math.min(1, position / duration)) * width : 0;
+    const amplitude = playing ? 3.6 : 0;
+    let path = "M0 10";
+    for (let i = 2; i < x; i += 2) {
+      const ease = Math.min(1, i / 14, (x - i) / 14);
+      const y = 10 + Math.sin(i / 18 * Math.PI * 2) * amplitude * ease;
+      path += ` L${i} ${y.toFixed(2)}`;
+    }
+    done.setAttribute("d", path + ` L${x} 10`);
+    rest.setAttribute("d", width - x > 8 ? `M${x + 8} 10H${width - 2}` : "");
+    dot.setAttribute("cx", x);
+    dot.setAttribute("cy", "10");
+    wave.setAttribute("aria-valuemax", duration);
+    wave.setAttribute("aria-valuenow", Math.floor(position));
+    wave.setAttribute("aria-valuetext", fmt(position) + " of " + fmt(duration));
+  };
+  draw($("wave"), $("wDone"), $("wRest"), $("wDot"));
   $("tNow").textContent = fmt(position);
-  $("wave").setAttribute("aria-valuemax", duration);
-  $("wave").setAttribute("aria-valuenow", Math.floor(position));
-  $("wave").setAttribute("aria-valuetext", fmt(position) + " of " + fmt(duration));
+  const room = document.getElementById("rWave");
+  if (room) {
+    draw(room, $("rDone"), $("rRest"), $("rDot"));
+    room.tabIndex = duration ? 0 : -1;
+    room.setAttribute("aria-disabled", !duration);
+    $("rNow").textContent = fmt(position);
+    $("rEnd").textContent = fmt(duration);
+  }
+}
+
+function renderVolume() {
+  const muted = state.volume === 0;
+  const volume = $("vol");
+  const button = $("mute");
+  const usesSystemVolume = onlineNow?.useAppleMusic && onlineNow.videoId === appleMusicPlayback.videoId
+    && appleMusicPlayback.source !== "preview";
+  volume.value = state.volume * 100;
+  volume.style.setProperty("--v", volume.value + "%");
+  button.innerHTML = muted ? I.volMuted : I.vol;
+  button.setAttribute("aria-label", muted ? "Unmute" : "Mute");
+  button.title = muted ? "Unmute" : "Mute";
+  button.disabled = volume.disabled = !!usesSystemVolume;
+  volume.parentElement.title = usesSystemVolume ? "Use macOS volume controls for Apple Music" : "";
+}
+
+function setPlayerVolume(value) {
+  if (value === 0 && state.volume > 0) {
+    lastAudibleVolume = state.volume;
+    preferences.lastAudibleVolume = lastAudibleVolume;
+    saveLibrary();
+  }
+  state.volume = value;
+  renderVolume();
+  post("volume", {value});
 }
 
 function playerBar() {
+  renderVolume();
   syncRoom();
   if (onlineNow?.useAppleMusic && typeof appleMusicPlayback !== "undefined" && appleMusicPlayback.videoId) { renderAppleMusicPlayer(); return; }
   if (onlineNow) { renderOnlinePlayer(); return; }
@@ -342,8 +448,6 @@ function playerBar() {
   $("tEnd").textContent = fmt(track?.duration || 0);
   $("wave").tabIndex = track ? 0 : -1;
   $("wave").closest(".seek").setAttribute("aria-disabled", !track);
-  $("vol").value = state.volume * 100;
-  $("vol").style.setProperty("--v", $("vol").value + "%");
   drawWave();
 }
 
@@ -381,10 +485,12 @@ window.humUI = {
     playerBar();
     if (refreshQueue) queuePanel();
   },
-  tick({position, onlinePosition}) {
+  tick({position, onlinePosition, appleMusicPosition}) {
     state.position = position;
     if (onlinePlayback.videoId) onlinePlayback.position = onlinePosition || 0;
+    if (appleMusicPlayback.videoId) appleMusicPlayback.position = appleMusicPosition || 0;
     drawWave();
+    syncRoomLyrics();
   }
 };
 
@@ -430,8 +536,8 @@ const actions = {
   toggle: () => onlineNow ? toggleOnlineSelection() : post("toggle"),
   prev: () => onlineNow ? stepOnline(-1) : post("previous"),
   next: () => onlineNow ? stepOnline(1) : post("next"),
-  queue: () => queuePanel(!queueOpen),
-  closeQ: () => { queuePanel(false); $("bQ").focus(); },
+  queue: () => setQueueOpen(!isQueueOpen()),
+  closeQ: () => { setQueueOpen(false); $("bQ").focus(); },
   clear: () => post("clear"),
   remove: ({index}) => post("remove", {index: +index}),
   playQueued: ({index}) => post("playQueued", {index: +index}),
@@ -446,7 +552,14 @@ const actions = {
     notify("Album added to Up Next");
   },
   nowAlbum: () => { if (onlineNow || tracks.has(state.currentID)) go("room"); },
-  room: () => view === "room" ? go(returnView) : actions.nowAlbum(),
+  toggleMute: () => setPlayerVolume(state.volume > 0 ? 0 : lastAudibleVolume),
+  room: () => {
+    if ((transitionDestination ?? view) === "room") {
+      go(roomOrigin?.view ?? (view === "room" ? returnView : view), roomOrigin);
+    } else {
+      actions.nowAlbum();
+    }
+  },
   roomAlbum: () => {
     const track = tracks.get(state.currentID);
     if (track) go("album:" + albumKey(track));
@@ -501,40 +614,42 @@ $("q").addEventListener("input", () => {
   if ($("q").value.trim()) go("search");
   else if (view === "search") go(returnView);
 });
-$("vol").addEventListener("input", event => {
-  const value = +event.target.value;
-  event.target.style.setProperty("--v", value + "%");
-  post("volume", {value: value / 100});
-});
-function seekPointer(event) {
-  const useAppleMusic = onlineNow?.useAppleMusic && typeof appleMusicPlayback !== "undefined" && appleMusicPlayback.videoId;
-  const duration = useAppleMusic ? appleMusicPlayback.duration : (onlineNow ? onlineDuration() : tracks.get(state.currentID)?.duration);
-  if (!duration) return;
-  const rect = $("wave").getBoundingClientRect();
-  const action = useAppleMusic ? "seekAppleMusic" : (onlineNow ? "seekOnline" : "seek");
-  post(action, {value: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) * duration});
+$("vol").addEventListener("input", event => setPlayerVolume(event.target.valueAsNumber / 100));
+function seekPointer(event, wave) {
+  const {duration, seekAction} = playbackTimeline();
+  const {left, width} = wave.getBoundingClientRect();
+  if (!duration || !width) return;
+  const fraction = (event.clientX - left) / width;
+  post(seekAction, {value: Math.max(0, Math.min(1, fraction)) * duration});
 }
-$("wave").addEventListener("pointerdown", event => {
-  $("wave").setPointerCapture(event.pointerId);
-  seekPointer(event);
-});
-$("wave").addEventListener("pointermove", event => { if (event.buttons & 1) seekPointer(event); });
-$("wave").addEventListener("keydown", event => {
+function seekKey(event) {
+  const {duration, position, seekAction} = playbackTimeline();
+  if (!duration) return;
   const change = {ArrowLeft: -5, ArrowRight: 5, ArrowDown: -5, ArrowUp: 5}[event.key];
-  if (change) {
-    event.preventDefault();
-    const useAppleMusic = onlineNow?.useAppleMusic && typeof appleMusicPlayback !== "undefined" && appleMusicPlayback.videoId;
-    const position = useAppleMusic ? appleMusicPlayback.position : (onlineNow ? onlinePlayback.position : state.position);
-    const action = useAppleMusic ? "seekAppleMusic" : (onlineNow ? "seekOnline" : "seek");
-    post(action, {value: position + change});
-  }
+  const target = event.key === "Home" ? 0 : event.key === "End" ? duration : position + change;
+  if (!Number.isFinite(target)) return;
+  event.preventDefault();
+  post(seekAction, {value: Math.max(0, Math.min(duration, target))});
+}
+// Delegate events so the slider still works when the Listening Room is rendered again.
+document.addEventListener("pointerdown", event => {
+  const wave = event.target.closest?.("#wave, #rWave");
+  if (!wave || event.button !== 0 || wave.tabIndex < 0) return;
+  wave.focus({preventScroll: true});
+  wave.setPointerCapture(event.pointerId);
+  seekPointer(event, wave);
 });
+document.addEventListener("pointermove", event => {
+  const wave = event.target.closest?.("#wave, #rWave");
+  if (wave?.hasPointerCapture(event.pointerId) && (event.buttons & 1)) seekPointer(event, wave);
+});
+document.addEventListener("keydown", event => { if (event.target.closest?.("#wave, #rWave")) seekKey(event); });
 document.addEventListener("keydown", event => {
   if (event.metaKey && event.key.toLowerCase() === "k") { event.preventDefault(); $("q").focus(); }
   if (event.key === "Escape") {
     if (document.querySelector("dialog[open]")) return;
     if (!$("pop").hidden) $("pop").hidden = true;
-    else if (queueOpen) actions.closeQ();
+    else if (isQueueOpen()) actions.closeQ();
   }
   if (event.code === "Space" && !event.target.closest("button,input,[role=slider]")) {
     event.preventDefault();
@@ -620,8 +735,12 @@ document.querySelectorAll("[data-ico]").forEach(element => { element.innerHTML =
 document.querySelector(".prev").innerHTML = I.prev;
 document.querySelector(".next").innerHTML = I.next;
 $("bQ").innerHTML = I.queue;
+$("bQ").setAttribute("aria-controls", "queue");
+$("queue").setAttribute("aria-label", "Queue");
+$("queue").querySelector(".seg").outerHTML = '<h2>Queue</h2>';
 $("bLyr").innerHTML = I.lyrics;
 $("bLyr").dataset.act = "room";
 $("bLyr").setAttribute("aria-label", "Listening Room");
 $("bLyr").title = "Listening Room";
-new ResizeObserver(drawWave).observe($("wave"));
+const waveObserver = new ResizeObserver(drawWave);
+waveObserver.observe($("wave"));

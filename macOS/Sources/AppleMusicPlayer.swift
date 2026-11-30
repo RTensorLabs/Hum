@@ -8,6 +8,7 @@ import MusicKit
 final class AppleMusicPlayer {
     private let player = ApplicationMusicPlayer.shared
     private var previewPlayer: AVPlayer?
+    private var previewVolume: Float = 1
     private var previewObserver: Any?
     private var statusTask: Task<Void, Never>?
     private var currentTrack: (id: MusicItemID, videoId: String)?
@@ -238,6 +239,7 @@ final class AppleMusicPlayer {
         playingPreview = true
         let playerItem = AVPlayerItem(url: url)
         previewPlayer = AVPlayer(playerItem: playerItem)
+        previewPlayer?.volume = previewVolume
 
         // Get duration
         let asset = playerItem.asset
@@ -398,9 +400,8 @@ final class AppleMusicPlayer {
     }
 
     func setVolume(_ value: Double) {
-        if playingPreview {
-            previewPlayer?.volume = Float(max(0, min(1, value)))
-        }
+        previewVolume = Float(max(0, min(1, value)))
+        previewPlayer?.volume = previewVolume
         // MusicKit uses system volume
     }
 

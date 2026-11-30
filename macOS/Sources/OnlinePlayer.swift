@@ -3,11 +3,15 @@ import Foundation
 
 @MainActor
 final class OnlinePlayer {
+    private typealias Stream = (url: URL, path: String, userAgent: String?)
+
     private let providers: ProviderRuntime
     private let player = AVPlayer()
     private let cache = AudioCache()
     private var prefetchRequest: String?
     private var prefetchID: String?
+    private var nextPrefetchID: String?
+    private var prefetched: (id: String, stream: Stream, expires: Date)?
     private var fromCache = false
     /// Plays reach YouTube Music history (Recently Played) unless the listener turned history off.
     var reportsHistory = true
@@ -20,6 +24,7 @@ final class OnlinePlayer {
     private var path: String?
     private var wantsPlayback = false
     private var started = false
+    private var soughtBeforeStart = false
     private var error: String?
     private(set) var videoID: String?
     var didChange: (() -> Void)?
@@ -29,6 +34,12 @@ final class OnlinePlayer {
         self.providers = providers
         timeObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.updatePlaybackStatus() }
+        }
+        cache.didStore = { [weak self] id, url in
+            guard let self, self.videoID == id, self.player.currentItem != nil, !self.fromCache,
+                  !self.started, !self.soughtBeforeStart,
+                  self.player.timeControlStatus != .playing, self.position == 0 else { return }
+            self.startCached(url)
         }
     }
 
@@ -47,29 +58,43 @@ final class OnlinePlayer {
 
     func play(_ id: String) {
         guard id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else { return }
+        let prepared = prefetched
         stop(notify: false)
         videoID = id
         wantsPlayback = true
-        if prefetchID == id { cancelPrefetch() }
         if let local = cache.cached(id) {
-            fromCache = true
-            start(AVURLAsset(url: local))
+            startCached(local)
+        } else if let prepared, prepared.id == id, prepared.expires > Date() {
+            prepare(prepared.stream)
         } else {
             resolve(id)
         }
     }
 
-    /// Fetch the next song ahead of time so it starts instantly and plays offline-tolerant.
+    /// Resolve the next song once audio is playing. Fetch its bytes only on selection.
     func prefetch(_ id: String) {
-        guard id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil, id != videoID,
-              !cache.isCached(id), !cache.isDownloading(id), prefetchID != id else { return }
+        guard id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil, id != videoID else { return }
+        guard started else {
+            nextPrefetchID = id
+            return
+        }
+        guard !cache.isCached(id), !cache.isDownloading(id), prefetchID != id else { return }
+        if let prefetched, prefetched.id == id, prefetched.expires > Date() { return }
         cancelPrefetch()
         prefetchID = id
         prefetchRequest = providers.youtubeRequest("resolve", args: ["videoId": id, "aacOnly": true, "rejectedPaths": [String]()]) { [weak self] result in
             guard let self, self.prefetchID == id else { return }
             self.prefetchRequest = nil
             self.prefetchID = nil
-            if let stream = Self.stream(result) { self.cache.store(id, from: stream.url, userAgent: stream.userAgent) }
+            guard let stream = Self.stream(result) else { return }
+            let expire = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "expire" })?.value
+            let ttl = Date().addingTimeInterval(600)
+            var expires = ttl
+            if let timestamp = expire.flatMap(Double.init), timestamp.isFinite {
+                expires = min(ttl, Date(timeIntervalSince1970: timestamp - 60))
+            }
+            self.prefetched = (id, stream, expires)
         }
     }
 
@@ -77,10 +102,13 @@ final class OnlinePlayer {
         if let prefetchRequest { providers.cancelYouTubeRequest(prefetchRequest) }
         prefetchRequest = nil
         prefetchID = nil
+        prefetched = nil
     }
 
     func stop(notify: Bool = true) {
         clearItem()
+        cancelPrefetch()
+        nextPrefetchID = nil
         videoID = nil
         error = nil
         wantsPlayback = false
@@ -99,8 +127,12 @@ final class OnlinePlayer {
             wantsPlayback = true
             if let item = player.currentItem {
                 if item.duration.seconds.isFinite, position >= item.duration.seconds { player.seek(to: .zero) }
-                if !started { startBufferDeadline(for: item) }
-                player.play()
+                if started {
+                    player.play()
+                } else {
+                    startBufferDeadline(for: item)
+                    player.playImmediately(atRate: 1)
+                }
             }
         }
         didChange?()
@@ -108,6 +140,7 @@ final class OnlinePlayer {
 
     func seek(_ seconds: Double) {
         guard let duration = player.currentItem?.duration.seconds, duration.isFinite, seconds.isFinite else { return }
+        if !started { soughtBeforeStart = true }
         player.seek(to: CMTime(seconds: min(duration, max(0, seconds)), preferredTimescale: 600))
     }
 
@@ -121,16 +154,24 @@ final class OnlinePlayer {
             guard let self, self.videoID == id else { return }
             self.request = nil
             self.deadline?.cancel()
+            if let local = self.cache.cached(id) {
+                self.startCached(local)
+                return
+            }
             if let error = result["error"] as? [String: Any], let message = error["message"] as? String {
                 self.fail(message)
                 return
             }
-            self.prepare(result)
+            guard let stream = Self.stream(result) else {
+                self.fail("YouTube Music did not return a compatible audio stream.")
+                return
+            }
+            self.prepare(stream)
         }
         didChange?()
     }
 
-    private static func stream(_ result: [String: Any]) -> (url: URL, path: String, userAgent: String?)? {
+    private static func stream(_ result: [String: Any]) -> Stream? {
         guard result["mimeType"] as? String == "audio/mp4",
               let location = result["url"] as? String, let url = URL(string: location), url.scheme == "https",
               url.user == nil, url.password == nil, url.port == nil || url.port == 443,
@@ -140,17 +181,20 @@ final class OnlinePlayer {
         return (url, path, headers["User-Agent"])
     }
 
-    private func prepare(_ result: [String: Any]) {
-        guard let stream = Self.stream(result), let videoID else {
-            fail("YouTube Music did not return a compatible audio stream.")
-            return
-        }
+    private func prepare(_ stream: Stream) {
+        guard let videoID else { return }
         self.path = stream.path
         fromCache = false
         let options = stream.userAgent.map { [AVURLAssetHTTPUserAgentKey: $0] } ?? [:]
         start(AVURLAsset(url: stream.url, options: options))
         // The same signed URL fills the disk cache, so the next play of this song needs no network.
         cache.store(videoID, from: stream.url, userAgent: stream.userAgent)
+    }
+
+    private func startCached(_ url: URL) {
+        clearItem()
+        fromCache = true
+        start(AVURLAsset(url: url))
     }
 
     private func start(_ asset: AVURLAsset) {
@@ -183,7 +227,7 @@ final class OnlinePlayer {
         ]
         startBufferDeadline(for: item)
         player.replaceCurrentItem(with: item)
-        if wantsPlayback { player.play() }
+        if wantsPlayback { player.playImmediately(atRate: 1) }
         didChange?()
     }
 
@@ -196,6 +240,10 @@ final class OnlinePlayer {
                     _ = providers.youtubeRequest("confirm-playback", args: ["videoId": videoID, "playbackPath": path])
                 }
                 reportHistory(seconds: 0)
+                if let id = nextPrefetchID {
+                    nextPrefetchID = nil
+                    prefetch(id)
+                }
             }
         }
         didChange?()
@@ -247,6 +295,7 @@ final class OnlinePlayer {
         player.pause()
         player.replaceCurrentItem(with: nil)
         started = false
+        soughtBeforeStart = false
         path = nil
     }
 

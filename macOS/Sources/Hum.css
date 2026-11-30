@@ -1,6 +1,6 @@
 html, body { height: 100%; }
 .win { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
-.lights, #tabLyr, #auto { display: none; }
+.lights, #auto { display: none; }
 /* Prototype rules use --berry; the revamp theme names the same colour --accent. */
 .win { --berry: var(--accent); --berry-ink: var(--accent-ink); --berry-soft: var(--accent-soft); background: var(--frame); color: var(--ink); }
 body { background: var(--canvas, #0d070c); }
@@ -84,27 +84,61 @@ dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; 
 #onlinePlaylistMessage { margin-top: 6px; color: var(--ink2); }
 
 /* Revamp: Listening Room */
-.page.room-page { padding: 0; max-width: none; height: 100%; }
-.room-stage { grid-template-columns: minmax(0, 1fr) 300px; }
-.room-cover { display: grid; }
+.in-room .bar .transport, .in-room .bar .now { visibility: hidden; }
+#bLyr:active { transform: none; }
+.room-switching .body { transition: none; }
+:root:has(.room-switching) { view-transition-name: none; }
+.room-switching .sheet { view-transition-name: listening-room; }
+::view-transition { pointer-events: none; }
+::view-transition-group(listening-room) { animation-duration: 360ms; overflow: hidden; }
+::view-transition-old(listening-room) { animation: room-out 220ms ease-in both; }
+::view-transition-new(listening-room) { animation: room-in 360ms cubic-bezier(.2, .75, .25, 1) both; }
+@keyframes room-out { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes room-in { from { opacity: 0; transform: translateY(12px); } }
+.page.room-page { padding: 0; max-width: none; height: 100%; container: listening-room / inline-size; }
+.room-main { height: 100%; overflow-y: auto; grid-template-columns: min(42%, 336px) minmax(0, 1fr); }
+.room-left > * { max-width: 100%; }
+.room-cover { display: grid; height: auto; aspect-ratio: 1; }
 .room-cover img { width: 100%; height: 100%; object-fit: cover; }
-.room-badge { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; min-width: 0; }
+.room-badge { font-size: 11.5px; font-weight: 600; min-width: 0; }
 .room-badge-bar .link { margin: 0; font-size: 11px; }
 .room-meta .ell { min-width: 0; }
 .lyrics-col { max-height: calc(100vh - var(--bar) - 64px); }
-.lyrics-src, .lyrics-note { font-size: 12px; color: var(--muted); }
-.lyrics-note { padding: 12px; font-size: 15px; }
+.lyrics-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+.lyrics-heading .lyrics-hdr { margin: 0; }
+.lyrics-heading .btn[aria-pressed=true] { border-color: var(--accent); }
+.lyrics-translation-status { color: var(--ink2); font-size: 12px; margin-bottom: 8px; }
+.lyrics-note { padding: 12px; font-size: 15px; color: var(--muted); }
 .lyric-line { cursor: default; font-size: 19px; opacity: .8; color: var(--ink2); }
 .lyric-line:hover { opacity: 1; }
 .lyric-gap { height: 14px; }
-.room-q { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--frame); }
-.room-q .qh b { font-size: 13px; flex: 1; }
-@media (max-width: 1080px) {
-  .room-stage { grid-template-columns: minmax(0, 1fr); }
-  .room-q { display: none; }
+.lyrics-scroll { position: relative; overflow-x: hidden; }
+.lyrics-scroll.synced { container-type: size; }
+.lyrics-scroll.synced::before, .lyrics-scroll.synced::after { content: ""; display: block; height: 50cqh; }
+.lyrics-scroll.synced .lyric-line { cursor: pointer; opacity: .42; color: var(--muted); font-size: 21px; }
+.lyrics-scroll.synced .lyric-line:hover { opacity: .75; }
+.lyrics-scroll.synced .lyric-line.cur { opacity: 1; color: var(--accent); font-size: 21px; }
+.lyric-text {
+  display: block;
+  transform: scale(.92);
+  transform-origin: left center;
 }
-@media (max-width: 860px) {
-  .room-main { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+.lyric-line.cur .lyric-text { transform: scale(1); }
+.lyric-english { display: block; margin-top: 4px; color: var(--ink2); font-size: .72em; font-weight: 500; }
+@media (prefers-reduced-motion: no-preference) {
+  .lyrics-scroll.tracking .lyric-text { transition: transform 360ms cubic-bezier(.2, .75, .25, 1); }
+}
+.room-wave { touch-action: none; }
+.room-wave svg { display: block; }
+.room-wave[aria-disabled=true] { cursor: default; opacity: .5; }
+.room-wave:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.queue .qh h2 { font-size: 13px; flex: 1; }
+@media (prefers-reduced-motion: reduce) {
+  #bLyr { transition: none; }
+}
+@container listening-room (max-width: 580px) {
+  .room-main { grid-template-columns: minmax(0, 1fr); padding-inline: 20px; }
+  .lyrics-col { height: min(400px, calc(100vh - var(--bar) - 64px)); }
 }
 
 /* Revamp: catalogue shelves and settings */

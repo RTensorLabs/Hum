@@ -12,6 +12,7 @@ final class AudioCache {
     private let directory: URL
     private let session: URLSession
     private var downloads: [String: Task<Void, Never>] = [:]
+    var didStore: ((String, URL) -> Void)?
 
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -76,6 +77,7 @@ final class AudioCache {
         do {
             try FileManager.default.moveItem(at: partial, to: target)
             evict(keeping: id)
+            didStore?(id, target)
         } catch { try? FileManager.default.removeItem(at: partial) }
     }
 
