@@ -1,0 +1,1029 @@
+"use strict";
+
+const providerNames = {local: "On this Mac", youtube: "YouTube Music", spotify: "Spotify"};
+let settings = {source: "local", theme: "dark", accent: "berry", history: true, ...preferences.settings};
+let appleMusicStatus = {authorized: false, subscribed: false, hasLibrary: false, name: null};
+let appleMusicPlayback = {videoId: null, position: 0, duration: 0, playing: false, loading: false, error: null, quality: ""};
+const accounts = new Map();
+const requests = new Map();
+const feedPages = new Map();
+const onlineItems = new Map();
+let settingsSection = "playback";
+let collection = null;
+let onlineSearch = null;
+let searchTimer;
+let onlineQueue = [];
+let onlineIndex = -1;
+const recordingMatches = new Map();
+const feedTTL = 30 * 60 * 1000;
+
+function onlineSource() { return Object.hasOwn(providerNames, settings.source) ? settings.source : "local"; }
+function rememberHistory() { return settings.history; }
+
+function setSettings(changes) {
+  settings = {...settings, ...changes};
+  preferences.settings = settings;
+  saveLibrary();
+  applyAppearance();
+}
+
+function applyAppearance() {
+  const win = $("win");
+  post("appearance", {theme: settings.theme});
+  win.dataset.theme = ["dark", "light", "system"].includes(settings.theme) ? settings.theme : "dark";
+  win.dataset.accent = ["berry", "blue", "mint", "amber"].includes(settings.accent) ? settings.accent : "berry";
+}
+
+function providerRequest(provider, method, args = {}, action = "provider") {
+  const id = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      requests.delete(id);
+      reject(new Error(providerNames[provider] + " did not respond. Retry or check the connection in Settings."));
+    }, 35_000);
+    requests.set(id, {resolve, reject, timeout});
+    post(action, {provider, method, args, id});
+  });
+}
+
+window.humUI.providerSignedIn = ({provider}) => {
+  if (providerNames[provider]) accountAction(provider, "verifyProvider");
+};
+
+window.humUI.providerSignInProblem = ({provider, message}) => {
+  if (!providerNames[provider]) return;
+  accounts.set(provider, String(message || "").slice(0, 240));
+  if (view === "settings") renderPage();
+};
+
+window.humUI.providerReply = ({id, result}) => {
+  const call = requests.get(id);
+  if (!call) return;
+  requests.delete(id);
+  clearTimeout(call.timeout);
+  if (result.error) call.reject(new Error(result.error.message || "The provider could not complete the request."));
+  else call.resolve(result);
+};
+
+window.humUI.appleMusicPlayback = (snapshot) => {
+  appleMusicPlayback = {...appleMusicPlayback, ...snapshot};
+  playerBar();
+};
+
+window.humUI.appleMusicEnded = ({videoId}) => {
+  if (appleMusicPlayback.videoId === videoId) {
+    appleMusicPlayback = {...appleMusicPlayback, videoId: null, playing: false};
+    playerBar();
+  }
+};
+
+window.humUI.appleMusicStatus = (status) => {
+  appleMusicStatus = {...appleMusicStatus, ...status};
+  if (view === "settings") renderPage();
+};
+
+window.humUI.appleMusicMatch = (match) => {
+  // Store match result for the current item
+  if (onlineNow?.item) {
+    onlineNow.appleMusicMatch = match;
+  }
+};
+
+function option(name, selected, choices) {
+  return `<select data-setting="${name}" aria-label="${esc(name === "source" ? "Recommendation source" : name)}">` +
+    Object.entries(choices).map(([value, label]) =>
+      `<option value="${value}" ${selected === value ? "selected" : ""}>${esc(label)}</option>`).join("") + "</select>";
+}
+
+function settingsPage() {
+  const tabs = {playback: "Playback", accounts: "Accounts", appearance: "Appearance", library: "Library", privacy: "Privacy", about: "About"};
+  const sections = Object.entries(tabs).map(([id, label]) =>
+    `<button data-do="settingsSection" data-id="${id}" role="tab" aria-selected="${id === settingsSection}">${label}</button>`).join("");
+  const row = (name, note, control = "") =>
+    `<div class="srow"><div><h3>${esc(name)}</h3>${note ? `<p>${note}</p>` : ""}</div>${control}</div>`;
+  const pills = (key, choices) => `<div class="seg" role="group" aria-label="${esc(key)}">${Object.entries(choices).map(([value, label]) =>
+    `<button data-do="setAppearance" data-k="${key}" data-v="${value}" aria-pressed="${settings[key] === value}">${label}</button>`).join("")}</div>`;
+  const swatches = {berry: "#ff4d9d", blue: "#7eb9ff", mint: "#77e3b8", amber: "#ffbd69"};
+  const account = provider => {
+    const status = accounts.get(provider) || "";
+    const connected = status.startsWith("Connected");
+    const busy = /…$/.test(status);
+    const pill = `<span class="status-pill ${connected ? "ok" : "idle"}"><i></i>${connected ? "Connected" : busy ? "Working" : "Not connected"}</span>`;
+    return `<div class="srow"><div><h3>${providerNames[provider]} ${pill}</h3><p role="status">${esc(status || "Sign in to use your account’s catalogue.")}</p></div>
+      <div class="sactions">
+        ${connected ? "" : button("connectProvider", "Sign in", "", `data-id="${provider}"`, true)}
+        ${button("verifyProvider", "Verify", "", `data-id="${provider}"`)}
+        ${connected ? button("disconnectProvider", "Disconnect", "", `data-id="${provider}"`) : ""}
+      </div></div>`;
+  };
+  const appleMusicAccount = () => {
+    const hasSubscription = appleMusicStatus.subscribed;
+    const hasLibrary = appleMusicStatus.hasLibrary;
+    const isAuthorized = appleMusicStatus.authorized;
+    const connected = isAuthorized;  // Previews work for everyone who's authorized
+    const pillClass = hasSubscription ? "ok" : (isAuthorized ? "idle" : "off");
+    const pillText = hasSubscription ? "Subscribed" : (isAuthorized ? "Previews" : "Not connected");
+    const pill = `<span class="status-pill ${pillClass}"><i></i>${pillText}</span>`;
+    let statusText;
+    if (hasSubscription) {
+      statusText = "Lossless and Dolby Atmos streaming available.";
+    } else if (hasLibrary) {
+      statusText = "Library songs play in full. Other songs play as previews.";
+    } else if (isAuthorized) {
+      statusText = "Songs play as previews. Subscribe for full lossless playback.";
+    } else {
+      statusText = "Sign in to use Apple Music.";
+    }
+    return `<div class="srow"><div><h3>Apple Music ${pill}</h3><p>${esc(statusText)}</p></div>
+      <div class="sactions">
+        ${button("authorizeAppleMusic", isAuthorized ? "Refresh" : "Authorize", "", "", !isAuthorized)}
+      </div></div>`;
+  };
+  const pages = {
+    playback: () => row("Music source", "Home, Discover, Library and Playlists all come from this source.", option("source", onlineSource(), providerNames))
+      + (appleMusicStatus.authorized ? row("Audio source",
+          appleMusicStatus.subscribed
+            ? "When available, play lossless hi-res from Apple Music instead of YouTube."
+            : appleMusicStatus.hasLibrary
+              ? "Play from your Music library. Other songs play as previews."
+              : "Play song previews from Apple Music.",
+          `<div class="seg" role="group"><button data-do="setAudioSource" data-v="appleMusic" aria-pressed="${settings.audioSource === "appleMusic"}">${appleMusicStatus.subscribed ? "Apple Music" : appleMusicStatus.hasLibrary ? "Music Library" : "Previews"}</button>
+           <button data-do="setAudioSource" data-v="youtube" aria-pressed="${settings.audioSource !== "appleMusic"}">YouTube</button></div>`) : "")
+      + row("Surround playback", esc(state.surroundRenderer || "Play a supported surround file to compare listening modes."),
+        state.surroundRenderer ? button("surround", "Listening mode", "") : ""),
+    accounts: () => appleMusicAccount() + account("youtube") + account("spotify") +
+      '<p class="snote">Apple Music uses your Mac sign-in. YouTube and Spotify sign in through Hum windows.</p>',
+    appearance: () => row("Theme", "System follows your Mac’s appearance.", pills("theme", {system: "System", dark: "Dark", light: "Light"}))
+      + row("Accent colour", "", `<div class="accent-row">${Object.entries(swatches).map(([id, colour]) =>
+        `<button class="swatch-btn" data-do="setAppearance" data-k="accent" data-v="${id}" aria-pressed="${(settings.accent || "berry") === id}"
+          aria-label="${id[0].toUpperCase() + id.slice(1)}" title="${id[0].toUpperCase() + id.slice(1)}"><i style="background:${colour}"></i></button>`).join("")}</div>`),
+    library: () => row("Local music", "Import files or a folder into your Hum library.",
+      `<div class="sactions">${importButton}${button("importFolder", "Import Folder", "plus")}</div>`),
+    privacy: () => `<div class="srow"><label class="setting-checkbox"><input type="checkbox" data-setting="history" ${settings.history ? "checked" : ""}> Keep listening history</label>
+      ${button("clearHistory", "Clear History", "")}</div>`,
+    about: () => row("Hum for Mac", "Local playback, YouTube Music and Spotify catalogue browsing.")
+  };
+  return title("Settings") + `<div class="stabs" role="tablist" aria-label="Settings section">${sections}</div>
+    <div class="scard">${pages[settingsSection]()}</div>`;
+}
+
+function providerArtwork(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password &&
+      ["i.ytimg.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com",
+       "i.scdn.co", "image-cdn-ak.spotifycdn.com", "mosaic.scdn.co", "image-cdn-fa.spotifycdn.com"].includes(url.hostname)
+      ? url.href : "";
+  } catch { return ""; }
+}
+
+function onlineEntry(provider, item) {
+  if (!item || typeof item.id !== "string" || typeof item.title !== "string") return null;
+  const key = provider + ":" + item.id;
+  onlineItems.set(key, {...item, provider});
+  const image = providerArtwork(item.artwork);
+  return {key, item: onlineItems.get(key), subtitle: item.artist || item.subtitle || item.kind || "",
+    art: image ? `<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : I.note};
+}
+
+function onlineRow(entry) {
+  const {key, item, subtitle, art} = entry;
+  return `<div class="row${onlineNow?.key === key ? " is-on" : ""}"><button class="main" data-do="openOnlineItem" data-id="${esc(key)}" data-q>
+      <span class="cov album-art">${art}</span>
+      <span class="two"><b class="ell">${esc(item.title)}</b><span class="ell">${esc(subtitle)}</span></span>
+    </button>${playable(item) ? `<button class="ib act more-btn" data-do="onlineMenu" data-id="${esc(key)}"
+      aria-label="More options for ${esc(item.title)}" aria-haspopup="menu">${I.more}</button>` : ""}</div>`;
+}
+
+function onlineTile(entry) {
+  const {key, item, subtitle, art} = entry;
+  const on = onlineNow?.key === key;
+  const round = item.kind === "artist" ? " round" : "";
+  return `<div class="tile${on ? " is-on" : ""}${round}"><div class="art">
+      <button class="open album-art" data-do="openOnlineItem" data-id="${esc(key)}" data-q aria-label="${esc("Open " + item.title)}">${art}</button>
+      ${playable(item) ? `<button class="pl" data-do="openOnlineItem" data-id="${esc(key)}"
+        aria-label="${esc((on && onlinePlayback.playing ? "Pause " : "Play ") + item.title)}">${on && onlinePlayback.playing ? I.pause : I.play}</button>` : ""}
+    </div><div class="cap"><b class="ell">${esc(item.title)}</b><span class="ell">${esc(subtitle)}</span></div></div>`;
+}
+
+function providerRows(provider, items) {
+  return `<div class="list compact provider-list">${items.map(item => onlineEntry(provider, item)).filter(Boolean).map(onlineRow).join("")}</div>`;
+}
+
+// Song rows read best as a Quick picks grid; albums, playlists and artists as a shelf of covers.
+function providerShelf(provider, items) {
+  const entries = items.map(item => onlineEntry(provider, item)).filter(Boolean);
+  const songs = entries.filter(entry => playable(entry.item)).length;
+  return songs * 2 >= entries.length
+    ? `<div class="panel-grid"><div class="cols provider-list">${entries.map(onlineRow).join("")}</div></div>`
+    : `<div class="shelf provider-list">${entries.map(onlineTile).join("")}</div>`;
+}
+
+function providerSections(provider, result) {
+  const sections = result.sections || [];
+  if (!sections.length) return blank("This catalogue has no items to show.");
+  return sections.map(row => row.title === "" ? providerShelf(provider, row.items || [])
+    : section(row.title || providerNames[provider], providerShelf(provider, row.items || []))).join("");
+}
+
+// Every Library page reads the selected account's own music, like Android. Spotify's Web API gives liked songs,
+// playlists and saved albums in one "library" answer; Hum keeps its own list of Spotify songs played here.
+const accountViews = ["albums", "artists", "songs", "saved", "recent"];
+const youtubeShelves = {
+  albums: {method: "browse", args: {id: "FEmusic_liked_albums"}},
+  artists: {method: "browse", args: {id: "FEmusic_library_corpus_track_artists"}},
+  songs: {method: "browse", args: {id: "FEmusic_liked_videos"}},
+  saved: {method: "playlist-tracks", args: {id: "LM"}, title: "Liked songs"},
+  recent: {method: "browse", args: {id: "FEmusic_history"}}
+};
+const spotifyShelves = {albums: "albums", songs: "tracks", saved: "tracks"};
+const playedOnline = (preferences.playedOnline || []).filter(item => item && typeof item.id === "string");
+
+function feedKey(source, which) {
+  return source === "spotify" && accountViews.includes(which) ? "library" : which;
+}
+
+function libraryEntry(source, which) {
+  if (source === "spotify" && which === "recent") {
+    const items = playedOnline.filter(item => item.provider === "spotify");
+    return {result: {sections: items.length ? [{title: "Played in Hum", items}] : []}};
+  }
+  const entry = feedPages.get(source + ":" + feedKey(source, which));
+  if (source !== "spotify" || !accountViews.includes(which) || !entry?.result) return entry;
+  const rows = (entry.result.sections || []).filter(row => row.key === spotifyShelves[which]);
+  return {...entry, result: {...entry.result, sections: rows, unavailable: []}};
+}
+
+function rememberOnline(item) {
+  if (!rememberHistory() || item.provider !== "spotify") return;
+  const {provider, id, title, artist, artwork, kind, durationMs} = item;
+  const index = playedOnline.findIndex(entry => entry.provider === provider && entry.id === id);
+  if (index >= 0) playedOnline.splice(index, 1);
+  playedOnline.unshift({provider, id, title, artist, artwork, kind, durationMs});
+  playedOnline.length = Math.min(playedOnline.length, 50);
+  preferences.playedOnline = playedOnline;
+  saveLibrary();
+}
+
+const emptyMessages = {
+  albums: "Albums you save will appear here.", artists: "Artists from your library will appear here.",
+  songs: "Songs in your library will appear here.", saved: "Songs you like will appear here.",
+  recent: "Songs you play will appear here."
+};
+
+// The account's playlists for the sidebar, loaded once per source.
+const accountPlaylists = new Map();
+
+function loadAccountPlaylists(source, refresh = false) {
+  if (source === "local" || (accountPlaylists.has(source) && !refresh)) return;
+  const entry = {loading: true, items: []};
+  accountPlaylists.set(source, entry);
+  providerRequest(source, "playlists", {}).then(result => {
+    entry.items = (result.playlists || result.items || []).map(item => ({...item, kind: "playlist"}));
+  }).catch(error => { entry.error = error.message; }).finally(() => {
+    entry.loading = false;
+    if (accountPlaylists.get(source) === entry && onlineSource() === source) sidebar();
+  });
+}
+
+function playlistNav() {
+  const source = onlineSource();
+  if (source === "local") return null;
+  loadAccountPlaylists(source);
+  const entry = accountPlaylists.get(source);
+  const rows = (entry?.items || []).map(item => {
+    const key = source + ":" + item.id;
+    onlineItems.set(key, {...item, provider: source});
+    const current = view === "onlineCollection" && collection?.item.provider === source && collection.item.id === item.id;
+    return `<button class="nav" data-do="openOnlineItem" data-id="${esc(key)}" ${current ? 'aria-current="page"' : ""}>
+      ${I.note}<span class="t ell">${esc(item.title)}</span></button>`;
+  }).join("");
+  const note = entry?.loading ? '<p class="nav-note">Loading…</p>' : entry?.error && !rows ? '<p class="nav-note">Sign in to see playlists.</p>' : "";
+  return rows + note + (source === "youtube" ? `<button class="nav" data-do="newYouTubePlaylist">${I.plus}New Playlist</button>` : "");
+}
+
+function onlinePage(which, label) {
+  const source = onlineSource();
+  const entry = libraryEntry(source, which);
+  let contents = blank("Loading " + providerNames[source] + "…");
+  const empty = emptyMessages[which];
+  if (entry?.error) contents = blank(entry.error) + button("reloadOnline", "Retry", "", `data-id="${which}"`);
+  if (entry?.result) {
+    contents = source === "spotify" && which === "artists" ? blank("Spotify doesn't share followed artists with Hum yet.")
+      : !entry.result.sections?.length && empty ? blank(empty) : providerSections(source, entry.result);
+    if (entry.result.unavailable?.length) contents += blank("Spotify couldn't load: " + entry.result.unavailable.join(", ") + ".")
+      + button("reloadOnline", "Refresh Library", "", `data-id="${which}"`);
+    if (entry.error) contents += blank(entry.error);
+    if (entry.result.hasMore) contents += button("reloadOnline", entry.loading ? "Loading…" : "Load More", "",
+      `data-id="${which}" data-more="true" ${entry.loading ? "disabled" : ""}`);
+  }
+  const create = source === "youtube" && which === "library" && entry?.result
+    ? button("newYouTubePlaylist", "New Playlist", "plus") : "";
+  const status = accounts.get(source);
+  const subtitle = providerNames[source] + (status?.startsWith("Connected") ? " · " + status : "");
+  return title(label, subtitle) + (create ? `<div class="btns">${create}</div>` : "") + contents;
+}
+
+function loadOnlineView(destination) {
+  const source = onlineSource();
+  const which = destination === "onlineLibrary" ? "library"
+    : ["home", "discover", ...accountViews].includes(destination) ? destination : null;
+  if (!which || source === "local" || (source === "spotify" && which === "recent")) return;
+  // History changes with every play, so Recently Played is always refreshed (quietly) on arrival.
+  if (which === "recent") { const entry = feedPages.get(source + ":recent"); if (entry) entry.at = 0; }
+  loadFeed(feedKey(source, which));
+}
+
+async function loadFeed(which, refresh = false, more = false) {
+  const source = onlineSource();
+  if (source === "local") return;
+  const key = source + ":" + which;
+  const previous = feedPages.get(key);
+  // A page older than feedTTL refreshes in the background; the loaded music stays on screen meanwhile.
+  const stale = previous?.result && !previous.loading && Date.now() - (previous.at || 0) > feedTTL;
+  if (previous && !stale && (!refresh || previous.loading)) return;
+  const quiet = stale && !refresh;
+  const request = {loading: true, result: more || quiet ? previous?.result : null};
+  feedPages.set(key, request);
+  if (refresh) renderPage();
+  try {
+    const youtubeLibrary = which === "library" && source === "youtube";
+    const shelf = source === "youtube" ? youtubeShelves[which] : null;
+    const method = shelf ? shelf.method : youtubeLibrary ? "music-library" : which === "discover" ? (source === "youtube" ? "explore" : "home") : which;
+    const spotifyLibrary = source === "spotify" && which === "library";
+    const offsets = more && spotifyLibrary ? previous?.result?.offsets : undefined;
+    const result = await providerRequest(source, method, {more, ...(shelf?.args || {}), ...(offsets ? {offsets} : {})});
+    // Library grids come without a heading; the page title already names them.
+    if (shelf) for (const row of result.sections || []) if (/^(Browse|From YouTube Music)$/.test(row.title)) row.title = "";
+    if (result.tracks && !result.sections) result.sections = result.tracks.length ? [{title: shelf?.title || "Songs", items: result.tracks}] : [];
+    if (more && previous?.result) {
+      if (spotifyLibrary) {
+        const sections = new Map(previous.result.sections.map(row => [row.key, row]));
+        for (const row of result.sections) {
+          const existing = sections.get(row.key);
+          sections.set(row.key, {...row, items: [...(existing?.items || []), ...row.items]});
+        }
+        result.sections = [...sections.values()];
+      } else {
+        // A continuation of the last shelf (more liked songs, more of "Today") extends it instead of repeating its title.
+        const sections = [...previous.result.sections];
+        for (const row of result.sections || []) {
+          const last = sections[sections.length - 1];
+          if (last && last.title === row.title) sections[sections.length - 1] = {...last, items: [...last.items, ...row.items]};
+          else sections.push(row);
+        }
+        result.sections = sections;
+      }
+    }
+    request.result = result;
+    request.at = Date.now();
+  } catch (error) {
+    if (quiet) { feedPages.set(key, previous); return; }
+    request.error = error.message;
+  } finally {
+    request.loading = false;
+    const showing = view === (which === "library" ? "onlineLibrary" : which) || feedKey(source, view) === which;
+    if (feedPages.get(key) === request && onlineSource() === source && showing) renderPage();
+  }
+}
+
+function searchProvider(query = $("q").value.trim()) {
+  return onlineSource() === "spotify" && !/^https?:/i.test(query) ? "spotify" : "youtube";
+}
+
+function onlineSearchResults(query) {
+  query = query.slice(0, 400);
+  if (!onlineSearch || onlineSearch.query.toLocaleLowerCase() !== query || onlineSearch.provider !== searchProvider(query)) return "";
+  const {provider, error, loading, songs, playlists} = onlineSearch;
+  if (loading) return blank("Searching " + providerNames[provider] + "…");
+  if (error) return blank(error);
+  return (songs.length ? section(providerNames[provider], providerRows(provider, songs)) : blank("No songs found."))
+    + (playlists.length ? section("Playlists", providerRows(provider, playlists)) : "");
+}
+
+function searchOnline() {
+  clearTimeout(searchTimer);
+  const query = $("q").value.trim().slice(0, 400);
+  if (!query) { $("q").focus(); return; }
+  const provider = searchProvider(query);
+  if (onlineSearch?.query === query && onlineSearch.provider === provider && !onlineSearch.error) return;
+  const request = {query, provider, loading: true, songs: [], playlists: []};
+  onlineSearch = request;
+  renderPage();
+  const refresh = () => {
+    if (view === "search" && onlineSearch === request && $("q").value.trim().slice(0, 400) === query) renderPage();
+  };
+  providerRequest(provider, provider === "youtube" ? "search-songs" : "search", {query}).then(result => {
+    request.songs = result.tracks || result.items || [];
+  }).catch(error => { request.error = error.message; }).finally(() => {
+    request.loading = false;
+    refresh();
+  });
+  if (provider === "youtube" && !/^https?:/i.test(query)) {
+    providerRequest(provider, "search-playlists", {query}).then(result => {
+      request.playlists = result.playlists || [];
+      if (!request.loading && request.playlists.length) refresh();
+    }).catch(() => {});
+  }
+}
+
+function onlineCollectionPage() {
+  if (!collection) return title("Collection");
+  const {item, result, error} = collection;
+  const items = result?.items || result?.tracks || [];
+  const rows = result && items.length ? providerRows(item.provider, items)
+    : blank(error || (result ? "No songs in this collection." : "Loading collection…"));
+  const rename = result?.editable && item.provider === "youtube" && !collection.radio
+    ? button("renameYouTubePlaylist", "Rename Playlist", "") : "";
+  const more = result?.hasMore || result?.nextOffset >= 0;
+  return `<button class="back" data-do="closeOnlineCollection">${I.back}Back</button>`
+    + title(item.title, providerNames[item.provider]) + rename + rows
+    + (error && result && items.length ? blank(error) : "")
+    + (more || error ? button("moreOnlineCollection", collection.loading ? "Loading…" : error ? "Retry" : "Load More", "",
+      collection.loading ? "disabled" : "") : "");
+}
+
+async function loadCollection(request, more = false) {
+  if (request.loading) return;
+  request.loading = true;
+  const {item, result: previous} = request;
+  const spotify = item.provider === "spotify";
+  const kind = item.kind === "album" ? "album" : "playlist";
+  const browse = !spotify && !["album", "playlist"].includes(item.kind);
+  const method = request.radio ? "radio" : browse ? "browse" : !spotify && kind === "playlist" ? "playlist-tracks" : "collection";
+  try {
+    const args = request.radio ? {id: item.id, videoId: videoID(item)} : spotify ? {uri: `spotify:${kind}:${item.id}`, offset: more ? previous.nextOffset : 0, preserveOccurrences: true}
+      : {id: item.browseId || item.id, params: item.params || "", kind, more};
+    request.error = null;
+    const result = await providerRequest(item.provider, method, args);
+    if (browse && !request.radio) result.items = (result.sections || []).flatMap(row => row.items || []);
+    if (more) {
+      result.items = [...(previous.items || previous.tracks || []), ...(result.items || result.tracks || [])];
+      if (previous.editable) result.editable = true;
+    }
+    request.result = result;
+  } catch (error) { request.error = error.message; }
+  finally {
+    request.loading = false;
+    if (view === "onlineCollection" && collection === request) renderPage();
+  }
+}
+
+function sameRecording(item, candidate) {
+  const normalize = value => String(value || "").normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/g, " ");
+  const primary = value => normalize(value).split(/, | & | feat\. /)[0];
+  const duration = Number(item.durationMs);
+  const other = Number(candidate.durationMs);
+  const artist = primary(item.artist);
+  return duration > 0 && other > 0 && Math.abs(duration - other) <= Math.max(2500, Math.min(6000, duration * 0.02))
+    && artist && artist === primary(candidate.artist) && normalize(item.title) === normalize(candidate.title);
+}
+
+function videoID(item) {
+  return item?.videoId || (item?.id.startsWith("yt:") ? item.id.slice(3) : "");
+}
+
+// Android's "More options" (⋮) glyph for song rows.
+
+function onlineLink(item) {
+  const video = videoID(item);
+  if (video) return "https://music.youtube.com/watch?v=" + video;
+  if (item?.provider === "spotify" && /^[A-Za-z0-9]{22}$/.test(item.id)) return "https://open.spotify.com/track/" + item.id;
+  return "";
+}
+
+/** The same song options as Android's sheet, as a popover menu. */
+function openOnlineMenu(element, key) {
+  const item = onlineItems.get(key);
+  if (!item) return;
+  const video = videoID(item);
+  const link = onlineLink(item);
+  const rated = video && accounts.get("youtube")?.startsWith("Connected");
+  const groups = [
+    [null, [["onlinePlayNow", "Play now", "play"], ["onlinePlayNext", "Play next", "next"],
+      ["onlineAppend", "Add to queue", "queue"], ["onlineRadio", "Start radio", "radio"],
+      ...(video ? [["onlineLyrics", "Lyrics", "lyrics"]] : [])]],
+    ["YouTube Music", rated ? [["onlineRate", "Like", "thumbUp", "LIKE"], ["onlineRate", "Dislike", "thumbDown", "DISLIKE"],
+      ["onlineRate", "Remove rating", "x", "INDIFFERENT"]] : []],
+    ["Share", link ? [["onlineOpen", item.provider === "spotify" ? "Open in Spotify" : "Open in YouTube Music", "ext"],
+      ["onlineCopy", "Copy link", "link"]] : []]
+  ].filter(([, entries]) => entries.length);
+  const image = providerArtwork(item.artwork);
+  const pop = $("pop");
+  pop.innerHTML = `<div class="pop-head"><span class="cov album-art">${image ? `<img src="${esc(image)}" alt="" referrerpolicy="no-referrer">` : I.note}</span>
+      <div class="ell"><b class="ell">${esc(item.title)}</b><span class="ell">${esc(item.artist || item.subtitle || "")}</span></div></div>`
+    + groups.map(([name, entries], i) => (i ? `<div class="pop-sep"></div><div class="pop-grp">${name}</div>` : "")
+      + entries.map(([action, label, icon, rating], n) =>
+        `<button class="mi${!i && !n ? " hot-item" : ""}" data-do="${action}" data-id="${esc(key)}" data-rating="${rating || ""}" role="menuitem">${I[icon] || ""}<span>${esc(label)}</span></button>`).join("")).join("");
+  const rect = element.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - 280, rect.right - 272)) + "px";
+  pop.hidden = false;
+  pop.style.top = Math.max(8, Math.min(window.innerHeight - pop.offsetHeight - 8, rect.bottom + 4)) + "px";
+  pop.querySelector("button")?.focus();
+}
+
+function queueOnline(key, next) {
+  const item = onlineItems.get(key);
+  if (!item || !playable(item)) return;
+  if (!onlineNow) {
+    onlineQueue = [item];
+    onlineIndex = 0;
+    startOnlineItem(item);
+    return;
+  }
+  if (next) onlineQueue.splice(onlineIndex + 1, 0, item);
+  else onlineQueue.push(item);
+  notify(next ? "Playing next" : "Added to queue");
+  renderPage();
+}
+
+function playable(item) {
+  return videoID(item) || (item?.provider === "spotify" && item.kind === "track");
+}
+
+function openOnlineItem(key, element) {
+  const item = onlineItems.get(key);
+  if (!item) return;
+  if (!playable(item)) { openCollection(item); return; }
+  if (onlineNow?.key === key) { toggleOnlineSelection(); return; }
+  const rows = [...(element?.closest(".provider-list")?.querySelectorAll("[data-q]") || [])]
+    .map(row => onlineItems.get(row.dataset.id)).filter(playable);
+  onlineQueue = rows.length ? rows : [item];
+  onlineIndex = onlineQueue.indexOf(item);
+  startOnlineItem(item);
+}
+
+async function startOnlineItem(item) {
+  const selection = {item, key: item.provider + ":" + item.id};
+  onlineNow = selection;
+  onlinePlayback = {videoId: null, duration: 0, loading: true, position: 0};
+  appleMusicPlayback = {videoId: null, duration: 0, loading: false, position: 0, playing: false};
+  selection.useAppleMusic = false;
+  refreshOnlineSelection();
+
+  // Check if Apple Music should be used
+  // Enable Apple Music for subscribers, library users, or anyone (previews work for all)
+  const preferAppleMusic = settings.audioSource === "appleMusic" && appleMusicStatus.authorized;
+
+  try {
+    let id = videoID(item);
+    if (!id) {
+      post("stopOnline");
+      const local = state.tracks.find(track => sameRecording(item, {...track, durationMs: track.duration * 1000}));
+      if (local) { post("play", {id: local.id}); return; }
+      id = recordingMatches.get(item.id);
+      if (!id) {
+        const result = await providerRequest("youtube", "search-songs", {query: (item.title + " " + item.artist).slice(0, 400)});
+        const match = result.tracks?.find(track => videoID(track) && sameRecording(item, track));
+        if (!match) throw new Error("No matching recording was found on this Mac or YouTube Music.");
+        id = videoID(match);
+        if (recordingMatches.size >= 256) recordingMatches.delete(recordingMatches.keys().next().value);
+        recordingMatches.set(item.id, id);
+      }
+    }
+    if (onlineNow !== selection) return;
+    selection.videoId = id;
+    rememberOnline(item);
+
+    // Try Apple Music first if preferred
+    if (preferAppleMusic && item.title && item.artist) {
+      selection.useAppleMusic = true;
+      appleMusicPlayback = {videoId: id, duration: 0, loading: true, position: 0, playing: false};
+      playerBar();
+      post("playAppleMusic", {id, title: item.title, artist: item.artist, durationMs: item.durationMs || 0});
+      return;
+    }
+
+    post("playOnline", {id, history: rememberHistory()});
+    prefetchNext();
+  } catch (error) {
+    if (onlineNow !== selection) return;
+    onlinePlayback = {...onlinePlayback, loading: false, error: error.message};
+    playerBar();
+  }
+}
+
+// The next YouTube song in the queue is fetched into the disk cache while this one plays.
+function prefetchNext() {
+  const next = onlineQueue[onlineIndex + 1];
+  const id = videoID(next) || recordingMatches.get(next?.id);
+  if (id) post("prefetchOnline", {id});
+}
+
+function resetOnlineSelection() {
+  onlineNow = null;
+  onlineQueue = [];
+  onlineIndex = -1;
+  onlinePlayback = {videoId: null, duration: 0, loading: false, position: 0};
+  refreshOnlineSelection();
+}
+
+function toggleOnlineSelection() {
+  if (onlineNow?.useAppleMusic && appleMusicPlayback.videoId) {
+    post("toggleAppleMusic");
+  } else if (onlineNow?.videoId) {
+    post("toggleOnline");
+  } else if (onlineNow && !onlinePlayback.loading) {
+    startOnlineItem(onlineNow.item);
+  }
+}
+
+function stepOnline(step) {
+  if (step === -1 && onlinePlayback.position > 3) { post("seekOnline", {value: 0}); return; }
+  const index = onlineIndex + step;
+  if (!onlineQueue[index]) return;
+  onlineIndex = index;
+  startOnlineItem(onlineQueue[index]);
+}
+
+function onlineDuration() {
+  return onlinePlayback.duration || (onlineNow?.item.durationMs || 0) / 1000;
+}
+
+function refreshOnlineSelection() {
+  for (const row of $("page").querySelectorAll(".provider-list [data-q]")) {
+    row.closest(".row, .tile")?.classList.toggle("is-on", row.dataset.id === onlineNow?.key);
+  }
+  playerBar();
+  queuePanel();
+}
+
+function renderAppleMusicPlayer() {
+  const {playing, loading, error, quality, duration, source} = appleMusicPlayback;
+  const isLibrary = source === "library";
+  const isPreview = source === "preview";
+  const item = onlineNow?.item;
+  const image = item ? providerArtwork(item.artwork) : "";
+  $("nArt").innerHTML = image ? `<img src="${esc(image)}" alt="">` : I.note;
+  $("nArt").parentElement.disabled = !item;
+  $("nTitle").textContent = item?.title || (isLibrary ? "Music Library" : isPreview ? "Preview" : "Apple Music");
+  const loadingText = isLibrary ? "Loading from library…" : isPreview ? "Loading preview…" : "Loading from Apple Music…";
+  $("nArtist").textContent = error || (loading ? loadingText : item?.artist || "");
+  $("nArtist").title = error || item?.artist || "";
+  $("localSource").hidden = false;
+  const sourceLabel = quality || (isLibrary ? "Library" : isPreview ? "Preview" : "Apple Music");
+  $("localSource").textContent = sourceLabel;
+  const sourceTitle = isLibrary ? "Audio from your Music library" : isPreview ? "Playing preview (subscribe for full song)" : "Audio from Apple Music";
+  $("localSource").title = quality ? "Playing " + quality : sourceTitle;
+  $("nSrc").hidden = true;
+  $("nLove").hidden = true;
+  $("pp").disabled = loading;
+  $("pp").innerHTML = playing ? I.pause : I.play;
+  $("pp").setAttribute("aria-label", error ? "Retry" : playing ? "Pause" : "Play");
+  document.querySelector(".prev").disabled = onlineIndex < 0;
+  document.querySelector(".next").disabled = onlineIndex + 1 >= onlineQueue.length;
+  $("tEnd").textContent = fmt(duration);
+  $("wave").tabIndex = duration ? 0 : -1;
+  $("wave").closest(".seek").setAttribute("aria-disabled", !duration);
+  drawWave();
+}
+
+function renderOnlinePlayer() {
+  const {item} = onlineNow;
+  const {playing, loading, error} = onlinePlayback;
+  const image = providerArtwork(item.artwork);
+  $("nArt").innerHTML = image ? `<img src="${esc(image)}" alt="">` : I.note;
+  $("nArt").parentElement.disabled = false;
+  $("nTitle").textContent = item.title;
+  $("nArtist").textContent = error || (loading ? "Loading audio…" : item.artist || "");
+  $("nArtist").title = error || item.artist || "";
+  $("localSource").hidden = false;
+  $("localSource").textContent = providerNames.youtube;
+  $("localSource").title = "Audio from YouTube Music";
+  $("nSrc").hidden = true;
+  $("nLove").hidden = true;
+  $("pp").disabled = loading && !onlineNow.videoId;
+  $("pp").innerHTML = playing || (loading && onlineNow.videoId) ? I.pause : I.play;
+  $("pp").setAttribute("aria-label", error ? "Retry playback" : playing || loading ? "Pause" : "Play");
+  document.querySelector(".prev").disabled = onlineIndex < 0;
+  document.querySelector(".next").disabled = onlineIndex + 1 >= onlineQueue.length;
+  $("tEnd").textContent = fmt(onlineDuration());
+  $("wave").tabIndex = onlineDuration() ? 0 : -1;
+  $("wave").closest(".seek").setAttribute("aria-disabled", !onlineDuration());
+  $("vol").value = state.volume * 100;
+  $("vol").style.setProperty("--v", $("vol").value + "%");
+  drawWave();
+}
+
+function renderOnlineQueue() {
+  const row = (item, index, current = false) => {
+    const image = providerArtwork(item.artwork);
+    return `<div class="row${current ? " is-on" : ""}"><button class="main" data-do="playOnlineQueued" data-index="${index}">
+      <span class="cov album-art">${image ? `<img src="${esc(image)}" alt="" loading="lazy">` : I.note}</span>
+      <span class="two"><b class="ell">${esc(item.title)}</b><span class="ell">${esc(item.artist || "")}</span></span>
+    </button></div>`;
+  };
+  const upcoming = onlineQueue.slice(onlineIndex + 1);
+  $("qs").innerHTML = '<div class="ql">Now Playing</div>' + row(onlineNow.item, onlineIndex, true)
+    + '<div class="ql">Up Next</div>' + (upcoming.length
+      ? upcoming.map((item, index) => row(item, onlineIndex + index + 1)).join("") : blank("No songs in the queue."));
+}
+
+window.humUI.onlinePlayback = snapshot => {
+  if (snapshot.videoId !== onlineNow?.videoId) {
+    if (!onlineNow && snapshot.videoId) post("stopOnline");
+    return;
+  }
+  if (!onlineNow) return;
+  onlinePlayback = snapshot;
+  playerBar();
+};
+window.humUI.onlineEnded = ({videoId}) => {
+  if (onlineNow?.videoId === videoId) stepOnline(1);
+};
+
+function openCollection(item, radio = false) {
+  const origin = view === "onlineCollection" ? collection?.origin || "home" : view;
+  const request = {item, origin, query: $("q").value, radio, result: null};
+  collection = request;
+  view = "onlineCollection";
+  renderPage();
+  $("scroll").scrollTop = 0;
+  loadCollection(request);
+}
+
+async function showLyrics(item) {
+  if (!item) return;
+  $("onlineLyricsTitle").textContent = item.title;
+  $("onlineLyricsText").textContent = "Loading lyrics…";
+  const dialog = $("onlineLyricsDialog");
+  dialog.showModal();
+  const version = crypto.randomUUID();
+  dialog.dataset.request = version;
+  try {
+    const result = await providerRequest("youtube", "lyrics", {videoId: item.videoId || item.id.slice(3)});
+    if (dialog.dataset.request === version) {
+      $("onlineLyricsText").textContent = result.lyrics ? [result.lyrics, result.source].filter(Boolean).join("\n\n") : "YouTube Music has no lyrics for this track.";
+    }
+  } catch (error) {
+    if (dialog.dataset.request === version) $("onlineLyricsText").textContent = error.message;
+  }
+}
+
+let roomLyrics = {key: null, lines: [], note: ""};
+let roomKey = null;
+
+function roomTrack() {
+  if (onlineNow) {
+    const item = onlineNow.item;
+    const image = providerArtwork(item.artwork);
+    return {key: onlineNow.key + ":" + (onlineNow.videoId || ""), title: item.title, artist: item.artist || "", item,
+      art: image ? `<img src="${esc(image)}" alt="" referrerpolicy="no-referrer">` : I.note,
+      source: item.provider === "spotify" ? "Spotify pick · audio from YouTube Music" : "YouTube Music",
+      playing: onlinePlayback.playing || onlinePlayback.loading, videoId: onlineNow.videoId || videoID(item)};
+  }
+  const track = tracks.get(state.currentID);
+  if (!track) return null;
+  const album = albumFor(track);
+  return {key: "local:" + track.id, title: track.title, artist: track.artist || "", track,
+    album: album?.name, art: artContents(album), hue: artStyle(album),
+    source: state.surroundMode ? `${state.sourceChannels} channels → Stereo · ${state.surroundMode === "front" ? "Front L/R" : "Downmix"}` : "On this Mac",
+    playing: state.playing};
+}
+
+async function loadRoomLyrics(now) {
+  if (roomLyrics.key === now.key) return;
+  roomLyrics = {key: now.key, lines: [], note: now.videoId ? "Loading lyrics…" : "Lyrics are available for YouTube Music songs."};
+  if (!now.videoId) return;
+  try {
+    const result = await providerRequest("youtube", "lyrics", {videoId: now.videoId});
+    if (roomLyrics.key !== now.key) return;
+    roomLyrics.lines = String(result.lyrics || "").split(/\n/).map(line => line.trim());
+    roomLyrics.note = result.lyrics ? result.source || "" : "YouTube Music has no lyrics for this song.";
+  } catch (error) {
+    if (roomLyrics.key === now.key) roomLyrics.note = error.message;
+  }
+  if (view === "room") renderPage();
+}
+
+function roomQueue() {
+  const row = (title, artist, art, action, index) => `<div class="row"><button class="main" data-do="${action}" data-index="${index}">
+      <span class="cov album-art">${art}</span><span class="two"><b class="ell">${esc(title)}</b><span class="ell">${esc(artist)}</span></span></button></div>`;
+  if (onlineNow) {
+    const upcoming = onlineQueue.slice(onlineIndex + 1);
+    return upcoming.map((item, i) => {
+      const image = providerArtwork(item.artwork);
+      return row(item.title, item.artist || "", image ? `<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : I.note,
+        "playOnlineQueued", onlineIndex + i + 1);
+    }).join("");
+  }
+  return state.queue.map((id, i) => tracks.has(id)
+    ? row(tracks.get(id).title, tracks.get(id).artist || "", artContents(albumFor(tracks.get(id))), "playQueued", i) : "").join("");
+}
+
+function roomPage() {
+  const now = roomTrack();
+  roomKey = now?.key || null;
+  if (!now) return title("Listening Room") + blank("Play a song to open the Listening Room.");
+  loadRoomLyrics(now);
+  const saveButton = now.track ? `<button class="heart" data-do="save" data-id="${esc(now.track.id)}" aria-pressed="${saved.has(now.track.id)}"
+      aria-label="Save song">${saved.has(now.track.id) ? I.heartF : I.heart}</button>` : "";
+  const moreButton = now.item && playable(now.item) ? `<button class="ib" data-do="onlineMenu" data-id="${esc(onlineNow.key)}" aria-label="More options" aria-haspopup="menu">${I.more}</button>`
+    : now.track ? `<button class="ib" data-do="trackMenu" data-id="${esc(now.track.id)}" aria-label="More options" aria-haspopup="menu">${I.more}</button>` : "";
+  const lyrics = roomLyrics.lines.length
+    ? roomLyrics.lines.map(line => line ? `<p class="lyric-line">${esc(line)}</p>` : '<p class="lyric-gap"></p>').join("")
+    : `<p class="lyrics-note">${esc(roomLyrics.note)}</p>`;
+  const queue = roomQueue();
+  return `<div class="room-stage"><div class="room-main">
+      <div class="room-left">
+        <div class="room-cover album-art" style="--hue:${now.hue ?? 312}">${now.art}</div>
+        <div class="room-badge-bar"><div class="room-badge"><div class="speaker-dots" aria-hidden="true"><i></i><i></i><i class="dim"></i><i></i><i></i></div>
+          <span class="ell">${esc(now.source)}</span></div>
+          ${now.track && state.surroundMode ? '<button class="link" data-do="surround">Switch</button>' : ""}</div>
+        <div class="room-meta"><div class="ell" style="flex:1"><h1 class="ell">${esc(now.title)}</h1>
+          <p class="ell">${esc([now.artist, now.album].filter(Boolean).join(" · "))}</p></div>${saveButton}${moreButton}</div>
+        <div class="room-ctrl">
+          ${now.track ? `<button class="ib" data-do="roomAlbum" aria-label="Open album" title="Open album">${I.disc}</button>` : "<span></span>"}
+          <button class="ib" data-act="prev" aria-label="Previous song">${I.prev}</button>
+          <button class="room-pp" id="roomPP" data-act="toggle" aria-label="${now.playing ? "Pause" : "Play"}">${now.playing ? I.pause : I.play}</button>
+          <button class="ib" data-act="next" aria-label="Next song">${I.next}</button>
+          <button class="ib" data-do="room" aria-label="Close Listening Room" title="Close">${I.x}</button>
+        </div>
+      </div>
+      <div class="lyrics-col"><div class="lyrics-hdr"><div><h2>Lyrics</h2>
+        ${roomLyrics.lines.length && roomLyrics.note ? `<p class="lyrics-src">${esc(roomLyrics.note)}</p>` : ""}</div></div>
+        <div class="lyrics-scroll">${lyrics}</div></div>
+    </div>
+    <aside class="room-q" aria-label="Up next"><div class="qh"><b>Up next</b></div>
+      <div class="qs">${queue || blank("No songs in the queue.")}</div></aside></div>`;
+}
+
+function syncRoom() {
+  if (view !== "room") return;
+  const now = roomTrack();
+  if ((now?.key || null) !== roomKey) { renderPage(); return; }
+  const pp = $("roomPP");
+  if (pp && now) {
+    pp.innerHTML = now.playing ? I.pause : I.play;
+    pp.setAttribute("aria-label", now.playing ? "Pause" : "Play");
+  }
+}
+
+function editYouTubePlaylist(item = null) {
+  const dialog = $("onlinePlaylistDialog");
+  const form = $("onlinePlaylistForm");
+  $("onlinePlaylistName").value = item?.title || "";
+  $("onlinePlaylistMessage").textContent = "";
+  $("onlinePlaylistTitle").textContent = item ? "Rename YouTube Music playlist" : "New YouTube Music playlist";
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    const name = $("onlinePlaylistName").value.trim();
+    try {
+      if (!name) throw new Error("Enter a playlist name.");
+      const method = item ? "playlist-rename" : "playlist-create";
+      await providerRequest("youtube", method, {id: item?.id || "", title: name});
+      feedPages.delete("youtube:library");
+      loadAccountPlaylists("youtube", true);
+      if (item && collection?.item === item) { item.title = name; renderPage(); }
+      if (view === "onlineLibrary") loadFeed("library");
+      dialog.close();
+    } catch (error) { $("onlinePlaylistMessage").textContent = error.message; }
+    finally { button.disabled = false; }
+  };
+  dialog.showModal();
+}
+
+async function accountAction(provider, action) {
+  accounts.set(provider, action === "verifyProvider" ? "Verifying…" : "Disconnecting…");
+  if (view === "settings") renderPage();
+  try {
+    const result = await providerRequest(provider, "", {}, action);
+    accounts.set(provider, result.name ? "Connected as " + result.name : "Disconnected");
+    for (const key of feedPages.keys()) if (key.startsWith(provider + ":")) feedPages.delete(key);
+    accountPlaylists.delete(provider);
+    // A fresh sign-in makes that account the catalogue for Home, Discover and Online Library.
+    if (action === "verifyProvider" && result.name && (provider === "spotify" || onlineSource() === "local")) {
+      setSettings({source: provider});
+    }
+    if (action === "disconnectProvider" && onlineSource() === provider) setSettings({source: "local"});
+  } catch (error) { accounts.set(provider, error.message); }
+  loadOnlineView(view);
+  renderPage();
+}
+
+Object.assign(actions, {
+  settingsSection: ({id}) => { settingsSection = id; renderPage(); },
+  setAppearance: ({k, v}) => {
+    if (k === "theme" && ["system", "dark", "light"].includes(v)) setSettings({theme: v});
+    if (k === "accent" && ["berry", "blue", "mint", "amber"].includes(v)) setSettings({accent: v});
+    renderPage();
+  },
+  authorizeAppleMusic: () => {
+    post("checkAppleMusic");
+  },
+  setAudioSource: ({v}) => {
+    setSettings({audioSource: v});
+    renderPage();
+  },
+  connectProvider: ({id}) => {
+    accounts.set(id, "Finish signing in in the " + providerNames[id] + " window.");
+    if (view === "settings") renderPage();
+    post("connectProvider", {provider: id});
+  },
+  verifyProvider: ({id}) => accountAction(id, "verifyProvider"),
+  disconnectProvider: ({id}) => accountAction(id, "disconnectProvider"),
+  importFolder: () => post("importFolder"),
+  clearHistory: () => {
+    recent = [];
+    playedOnline.length = 0;
+    preferences.playedOnline = playedOnline;
+    saveLibrary();
+    renderPage();
+    notify("Listening history cleared.");
+  },
+  onlineSearch: searchOnline,
+  reloadOnline: ({id, more}) => loadFeed(feedKey(onlineSource(), id), true, !!more),
+  openOnlineItem: ({id}, element) => openOnlineItem(id, element),
+  playOnlineQueued: ({index}) => {
+    index = +index;
+    if (index === onlineIndex) toggleOnlineSelection();
+    else if (onlineQueue[index]) {
+      onlineIndex = index;
+      startOnlineItem(onlineQueue[index]);
+    }
+  },
+  moreOnlineCollection: () => loadCollection(collection, !!collection.result),
+  onlineRadio: ({id}) => {
+    const item = onlineItems.get(id);
+    if (item) openCollection({...item, title: item.title + " Radio"}, true);
+  },
+  onlineLyrics: ({id}) => showLyrics(onlineItems.get(id)),
+  onlineMenu: ({id}, element) => openOnlineMenu(element, id),
+  onlinePlayNow: ({id}) => {
+    const item = onlineItems.get(id);
+    if (!item) return;
+    onlineQueue = [item, ...onlineQueue.slice(onlineIndex + 1)];
+    onlineIndex = 0;
+    startOnlineItem(item);
+  },
+  onlinePlayNext: ({id}) => queueOnline(id, true),
+  onlineAppend: ({id}) => queueOnline(id, false),
+  onlineRate: async ({id, rating}) => {
+    const videoId = videoID(onlineItems.get(id));
+    if (!videoId || !["LIKE", "DISLIKE", "INDIFFERENT"].includes(rating)) return;
+    try {
+      const result = await providerRequest("youtube", "rate-song", {videoId, rating});
+      if (!result.success) throw new Error("YouTube did not confirm the rating.");
+      notify(rating === "LIKE" ? "Liked on YouTube Music" : rating === "DISLIKE" ? "Disliked on YouTube Music" : "Rating removed");
+    } catch (error) { notify(error.message); }
+  },
+  onlineOpen: ({id}) => {
+    const link = onlineLink(onlineItems.get(id));
+    if (link) post("openLink", {url: link});
+  },
+  onlineCopy: async ({id}) => {
+    const link = onlineLink(onlineItems.get(id));
+    if (!link) return;
+    try { await navigator.clipboard.writeText(link); }
+    catch { post("copyText", {text: link}); }
+    notify("Link copied");
+  },
+  newYouTubePlaylist: () => editYouTubePlaylist(),
+  renameYouTubePlaylist: () => editYouTubePlaylist(collection?.item),
+  closeOnlineCollection: () => {
+    const origin = collection?.origin || "home";
+    if (origin === "search") $("q").value = collection?.query || "";
+    go(origin);
+  }
+});
+
+document.addEventListener("change", event => {
+  const key = event.target.dataset.setting;
+  if (!key || !["source", "theme", "accent", "history"].includes(key)) return;
+  if (key === "source") { actions.setSource({v: event.target.value}); return; }
+  setSettings({[key]: key === "history" ? event.target.checked : event.target.value});
+});
+$("q").addEventListener("keydown", event => {
+  if (event.key === "Enter" && $("q").value.trim()) {
+    event.preventDefault();
+    searchOnline();
+  }
+});
+$("q").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  if ($("q").value.trim() && onlineSource() !== "local") {
+    searchTimer = setTimeout(() => { if (view === "search") searchOnline(); }, 450);
+  }
+});
+
+$("win").insertAdjacentHTML("beforeend", `
+  <dialog id="onlineLyricsDialog" aria-labelledby="onlineLyricsTitle">
+    <h2 id="onlineLyricsTitle"></h2><p id="onlineLyricsText" role="status"></p>
+    <form class="btns" method="dialog"><button class="btn">Done</button></form>
+  </dialog>
+  <dialog id="onlinePlaylistDialog" aria-labelledby="onlinePlaylistTitle">
+    <h2 id="onlinePlaylistTitle"></h2>
+    <form id="onlinePlaylistForm">
+      <label>Playlist name<input id="onlinePlaylistName" required maxlength="150"></label>
+      <p id="onlinePlaylistMessage" role="status"></p>
+      <div class="btns"><button class="btn" type="submit">Save</button></div>
+    </form>
+  </dialog>`);
+
+applyAppearance();
+loadOnlineView(view);
+renderPage();
+playerBar();

@@ -43,6 +43,11 @@ function page({anonymous = false, failure = false, origin = 'https://open.spotif
   const fetch = async (url, options) => {
     fetches.push({url, options});
     if (url === 'https://api.spotify.com/v1/me') return {ok: !meUnauthorized, status: meUnauthorized ? 401 : 200, json: async () => ({id: 'verified-self', display_name: 'Listener'})};
+    if (url.startsWith('https://api.spotify.com/v1/me/tracks?')) return {ok: true, json: async () => ({
+      items: [{track: music(new URL(url).searchParams.get('offset') === '0' ? seed : next)}],
+      next: new URL(url).searchParams.get('offset') === '0' ? 'opaque next URL' : null
+    })};
+    if (url.startsWith('https://api.spotify.com/v1/me/albums?')) return {ok: false, status: 403};
     if (url.startsWith('https://api.spotify.com/v1/me/playlists?')) return {ok: true, json: async () => ({items: [{uri: `spotify:playlist:${playlist}`, name: 'My library playlist'}], next: 'opaque next URL must not be fetched'})};
     if (url.startsWith('https://spclient.wg.spotify.com/inspiredby-mix/')) return {ok: true, json: async () => ({mediaItems: [{uri: `spotify:playlist:${playlist}`}]})};
     assert(url === bundle || url === searchBundle, 'Only published Spotify build assets may be inspected');
@@ -69,6 +74,19 @@ test('profile returns no cookie, token or player-control surface', async () => {
   assert.deepEqual(result.result, {name: 'Listener'});
   assert(!JSON.stringify(result).includes('PRIVATE_BEARER'));
   assert.equal(p.fetches.length, 0);
+});
+
+test('library retains available songs and reports inaccessible sections while paging', async () => {
+  const p = page();
+  const first = (await p.request('library')).result;
+  assert.deepEqual(first.unavailable, ['Your albums']);
+  assert.equal(first.sections.find(section => section.key === 'tracks').items[0].id, seed);
+  assert.deepEqual(first.offsets, {tracks: 1, playlists: 1});
+  const start = p.fetches.length;
+  const second = (await p.request('library', {offsets: {tracks: first.offsets.tracks}})).result;
+  assert.equal(second.sections[0].items[0].id, next);
+  assert.equal(second.hasMore, false);
+  assert.deepEqual(p.fetches.slice(start).map(call => call.url), ['https://api.spotify.com/v1/me/tracks?limit=30&offset=1']);
 });
 test('anonymous accounts cannot read personalized metadata', async () => {
   const p = page({anonymous: true});

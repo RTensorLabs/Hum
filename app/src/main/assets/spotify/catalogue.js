@@ -197,20 +197,33 @@
     if (operation === 'library') {
       // The signed-in account's own music: liked songs, playlists and saved albums (Web API, read-only).
       const token = await auth();
-      const get = async url => {
+      const sources = [
+        {key: 'tracks', title: 'Liked songs', kind: 'track', read: row => row.track},
+        {key: 'playlists', title: 'Your playlists', kind: 'playlist', read: row => row},
+        {key: 'albums', title: 'Your albums', kind: 'album', read: row => row.album}
+      ];
+      const get = async ({key, title, kind, read}) => {
+        const offset = args.offsets == null ? 0 : args.offsets[key];
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return null;
         try {
-          const response = await fetch(`https://api.spotify.com/v1/me/${url}`, {credentials: 'omit', headers: {Authorization: `Bearer ${token.accessToken}`}});
+          const response = await fetch(`https://api.spotify.com/v1/me/${key}?limit=30&offset=${offset}`, {credentials: 'omit', headers: {Authorization: `Bearer ${token.accessToken}`}});
           if (response.status === 401) throw Error('AUTH_REQUIRED');
-          return response.ok ? await response.json() : null;
-        } catch (error) { if (error.message === 'AUTH_REQUIRED') throw error; return null; }
+          const data = response.ok ? await response.json() : null;
+          if (!Array.isArray(data?.items)) return {key, title, unavailable: true};
+          return {key, title, items: data.items.map(row => item(read(row))).filter(value => value?.kind === kind),
+            nextOffset: data.next && data.items.length ? offset + data.items.length : -1};
+        } catch (error) {
+          if (error.message === 'AUTH_REQUIRED') throw error;
+          return {key, title, unavailable: true};
+        }
       };
-      const [liked, lists, albums] = await Promise.all([get('tracks?limit=30'), get('playlists?limit=30'), get('albums?limit=30')]);
-      const sections = [
-        {title: 'Liked songs', items: (liked?.items || []).map(row => item(row.track)).filter(value => value?.kind === 'track')},
-        {title: 'Your playlists', items: (lists?.items || []).map(item).filter(value => value?.kind === 'playlist')},
-        {title: 'Your albums', items: (albums?.items || []).map(row => item(row.album)).filter(value => value?.kind === 'album')},
-      ].filter(section => section.items.length);
-      return {sections};
+      const pages = (await Promise.all(sources.map(get))).filter(Boolean);
+      if (pages.length && pages.every(page => page.unavailable)) throw Error('CATALOGUE_UNAVAILABLE');
+      const sections = pages.filter(page => page.items?.length).map(({key, title, items}) => ({key, title, items}));
+      const offsets = Object.fromEntries(pages.filter(page => page.nextOffset >= 0 || (page.unavailable && args.offsets != null))
+        .map(page => [page.key, page.unavailable ? args.offsets[page.key] : page.nextOffset]));
+      return {sections, offsets, hasMore: Object.keys(offsets).length > 0,
+        unavailable: pages.filter(page => page.unavailable).map(page => page.title)};
     }
     if (operation === 'search') {
       if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 400) throw Error('BAD_REQUEST');
@@ -231,6 +244,20 @@
     }
     throw Error('BAD_REQUEST');
   }
+  async function dispatch(raw) {
+    let input;
+    try {
+      if (typeof raw !== 'string' || raw.length > 16384) return null;
+      input = JSON.parse(raw);
+      if (!/^[a-f0-9-]{36}$/.test(input.id || '')) return null;
+      const result = await request(input.operation, input.args || {});
+      return JSON.stringify({id: input.id, ok: true, result});
+    } catch (error) {
+      // Never relay provider exception text, URLs, cookies or bearer tokens.
+      const code = ['AUTH_REQUIRED', 'PAGE_CHANGED', 'BAD_REQUEST', 'NO_RADIO'].includes(error.message) ? error.message : 'CATALOGUE_UNAVAILABLE';
+      return input?.id ? JSON.stringify({id: input.id, ok: false, error: code}) : null;
+    }
+  }
   window.addEventListener('message', event => {
     // Native postWebMessage targets this origin but can have an empty sender origin.
     // Other frames cannot provide a null/window source and a trusted native event.
@@ -238,19 +265,10 @@
         (event.source !== null && event.source !== window) || event.data !== 'rtensor-spotify-catalogue' || !event.ports?.[0]) return;
     const port = event.ports[0];
     port.onmessage = async event => {
-      let input;
-      try {
-        if (typeof event.data !== 'string' || event.data.length > 16384) return;
-        input = JSON.parse(event.data);
-        if (!/^[a-f0-9-]{36}$/.test(input.id || '')) return;
-        const result = await request(input.operation, input.args || {});
-        port.postMessage(JSON.stringify({id: input.id, ok: true, result}));
-      } catch (error) {
-        // Never relay provider exception text, URLs, cookies or bearer tokens.
-        const code = ['AUTH_REQUIRED', 'PAGE_CHANGED', 'BAD_REQUEST', 'NO_RADIO'].includes(error.message) ? error.message : 'CATALOGUE_UNAVAILABLE';
-        if (input?.id) port.postMessage(JSON.stringify({id: input.id, ok: false, error: code}));
-      }
+      const answer = await dispatch(event.data);
+      if (answer) port.postMessage(answer);
     };
     port.start?.();
   });
+  return dispatch;
 })();

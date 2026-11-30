@@ -1,0 +1,1283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home — Hum for Mac Revamp</title>
+<style>
+
+:root {
+  /* Default: Dark + Berry (Deep Plum & Pink Headphone brand) */
+  --canvas: #0d070c;
+  --frame: #1b0e1a;
+  --frame-glass: rgba(27, 14, 26, 0.86);
+  --sheet: #150b14;
+  --panel: #241322;
+  --raise: #2f1a2d;
+  --raise2: #3d223a;
+  --ink: #fbf1f7;
+  --ink2: #dfc9d7;
+  --muted: #b49aae;
+  --line: rgba(251, 241, 247, 0.10);
+  --line-strong: rgba(251, 241, 247, 0.18);
+  --accent: #ff4d9d;
+  --accent-hover: #ff6dad;
+  --accent-ink: #2a0615;
+  --accent-soft: rgba(255, 77, 157, 0.16);
+  --accent-glow: rgba(255, 77, 157, 0.28);
+  --ok: #5be3a6;
+  --ok-soft: rgba(91, 227, 166, 0.15);
+  --warn: #ffbd69;
+  --danger: #ff6b81;
+  --win-shadow: 0 28px 80px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --pop-bg: #2a1728;
+  --pop-shadow: 0 20px 52px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --hover-row: rgba(251, 241, 247, 0.06);
+  --side: 220px;
+  --bar: 76px;
+  --r-win: 16px;
+  --r-sheet: 16px;
+  --r-card: 12px;
+  --r-art: 10px;
+  --r-ctrl: 8px;
+  --r-pill: 999px;
+  color-scheme: dark;
+}
+
+/* Accent variants — Dark mode (subtle surface re-hue matching Android Look.tintedTo) */
+.stage[data-theme="dark"][data-accent="blue"] {
+  --canvas: #080b12;
+  --frame: #101726;
+  --frame-glass: rgba(16, 23, 38, 0.88);
+  --sheet: #0c121e;
+  --panel: #151f33;
+  --raise: #1d2a44;
+  --raise2: #273756;
+  --ink: #eff4fc;
+  --ink2: #c8d6ec;
+  --muted: #93a6c4;
+  --line: rgba(239, 244, 252, 0.10);
+  --line-strong: rgba(239, 244, 252, 0.18);
+  --accent: #7eb9ff;
+  --accent-hover: #9bcaff;
+  --accent-ink: #07223c;
+  --accent-soft: rgba(126, 185, 255, 0.16);
+  --accent-glow: rgba(126, 185, 255, 0.28);
+  --pop-bg: #1a263d;
+}
+.stage[data-theme="dark"][data-accent="mint"] {
+  --canvas: #060e0b;
+  --frame: #0e1d18;
+  --frame-glass: rgba(14, 29, 24, 0.88);
+  --sheet: #0a1612;
+  --panel: #132620;
+  --raise: #1b342c;
+  --raise2: #244339;
+  --ink: #eefaf4;
+  --ink2: #c2e2d4;
+  --muted: #8eb3a3;
+  --line: rgba(238, 250, 244, 0.10);
+  --line-strong: rgba(238, 250, 244, 0.18);
+  --accent: #77e3b8;
+  --accent-hover: #96ebc9;
+  --accent-ink: #05291b;
+  --accent-soft: rgba(119, 227, 184, 0.16);
+  --accent-glow: rgba(119, 227, 184, 0.26);
+  --pop-bg: #172e26;
+}
+.stage[data-theme="dark"][data-accent="amber"] {
+  --canvas: #0f0a06;
+  --frame: #1e150e;
+  --frame-glass: rgba(30, 21, 14, 0.88);
+  --sheet: #16100a;
+  --panel: #261b12;
+  --raise: #332418;
+  --raise2: #422f20;
+  --ink: #fbf4ec;
+  --ink2: #e3d0bc;
+  --muted: #b59d86;
+  --line: rgba(251, 244, 236, 0.10);
+  --line-strong: rgba(251, 244, 236, 0.18);
+  --accent: #ffbd69;
+  --accent-hover: #ffcb88;
+  --accent-ink: #301d04;
+  --accent-soft: rgba(255, 189, 105, 0.16);
+  --accent-glow: rgba(255, 189, 105, 0.28);
+  --pop-bg: #2e2116;
+}
+
+/* Light theme — Berry default */
+.stage[data-theme="light"] {
+  --canvas: #efe4eb;
+  --frame: #f3e4ee;
+  --frame-glass: rgba(243, 228, 238, 0.88);
+  --sheet: #fbf1f7;
+  --panel: #f0dce9;
+  --raise: #e7cde0;
+  --raise2: #dcc0d4;
+  --ink: #1e0f1c;
+  --ink2: #4b3146;
+  --muted: #6e4f66;
+  --line: rgba(30, 15, 28, 0.10);
+  --line-strong: rgba(30, 15, 28, 0.18);
+  --accent: #c8176f;
+  --accent-hover: #ae105f;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(200, 23, 111, 0.12);
+  --accent-glow: rgba(200, 23, 111, 0.18);
+  --ok: #0e7c50;
+  --ok-soft: rgba(14, 124, 80, 0.12);
+  --warn: #a65c00;
+  --danger: #be1e3c;
+  --win-shadow: 0 24px 64px rgba(30, 15, 28, 0.16), 0 0 0 1px rgba(30, 15, 28, 0.10);
+  --pop-bg: #fff8fc;
+  --pop-shadow: 0 18px 46px rgba(30, 15, 28, 0.18), 0 0 0 1px rgba(30, 15, 28, 0.12);
+  --hover-row: rgba(30, 15, 28, 0.055);
+  color-scheme: light;
+}
+.stage[data-theme="light"][data-accent="blue"] {
+  --canvas: #e5ecf7;
+  --frame: #e8eef9;
+  --frame-glass: rgba(232, 238, 249, 0.88);
+  --sheet: #f5f8fe;
+  --panel: #e2eaf8;
+  --raise: #d5e1f4;
+  --raise2: #c6d6ef;
+  --ink: #0f1726;
+  --ink2: #33435e;
+  --muted: #516482;
+  --line: rgba(15, 23, 38, 0.10);
+  --line-strong: rgba(15, 23, 38, 0.18);
+  --accent: #1d5cd6;
+  --accent-hover: #174bb3;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(29, 92, 214, 0.12);
+  --accent-glow: rgba(29, 92, 214, 0.18);
+  --pop-bg: #fafcff;
+  --hover-row: rgba(15, 23, 38, 0.055);
+}
+.stage[data-theme="light"][data-accent="mint"] {
+  --canvas: #e1efe9;
+  --frame: #e4f2ec;
+  --frame-glass: rgba(228, 242, 236, 0.88);
+  --sheet: #f3fbf7;
+  --panel: #deefe7;
+  --raise: #cde5da;
+  --raise2: #bddbcf;
+  --ink: #0d1f18;
+  --ink2: #2d4c3f;
+  --muted: #496c5d;
+  --line: rgba(13, 31, 24, 0.10);
+  --line-strong: rgba(13, 31, 24, 0.18);
+  --accent: #0c7a55;
+  --accent-hover: #096446;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(12, 122, 85, 0.12);
+  --accent-glow: rgba(12, 122, 85, 0.18);
+  --pop-bg: #f8fefa;
+  --hover-row: rgba(13, 31, 24, 0.055);
+}
+.stage[data-theme="light"][data-accent="amber"] {
+  --canvas: #f1e8dc;
+  --frame: #f3eadf;
+  --frame-glass: rgba(243, 234, 223, 0.88);
+  --sheet: #fcf7f0;
+  --panel: #f0e3d3;
+  --raise: #e6d4be;
+  --raise2: #dac4aa;
+  --ink: #22160c;
+  --ink2: #523d2a;
+  --muted: #705842;
+  --line: rgba(34, 22, 12, 0.10);
+  --line-strong: rgba(34, 22, 12, 0.18);
+  --accent: #b25206;
+  --accent-hover: #964404;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(178, 82, 6, 0.12);
+  --accent-glow: rgba(178, 82, 6, 0.18);
+  --pop-bg: #fffbf6;
+  --hover-row: rgba(34, 22, 12, 0.055);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { min-height: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+.stage {
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 20% 0%, var(--accent-soft), transparent 55%), var(--canvas);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 20px 76px;
+  transition: background 0.25s ease;
+}
+
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; text-align: inherit; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+svg { display: block; flex: none; }
+h1, h2, h3, .disp {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+.ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---------- macOS Window Frame (1200x780) ---------- */
+.win {
+  position: relative;
+  width: 1200px;
+  max-width: 100%;
+  height: 780px;
+  display: grid;
+  grid-template-rows: var(--bar) minmax(0, 1fr);
+  background: var(--frame);
+  color: var(--ink);
+  border-radius: var(--r-win);
+  overflow: hidden;
+  box-shadow: var(--win-shadow);
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+/* ---------- Top Playback Bar ---------- */
+.bar {
+  display: grid;
+  grid-template-columns: var(--side) auto minmax(0, 1fr) auto;
+  align-items: center;
+  padding-right: 16px;
+  background: var(--frame-glass);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  z-index: 4;
+}
+.brand { display: flex; align-items: center; gap: 16px; padding-left: 18px; }
+.lights { display: flex; gap: 8px; }
+.lights i {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.22);
+}
+.lights i + i { background: #febc2e; }
+.lights i + i + i { background: #28c840; }
+.logo {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 20px; font-weight: 800; letter-spacing: -0.04em;
+  color: var(--ink); padding: 2px 4px; border-radius: 6px;
+}
+.logo:hover { background: var(--hover-row); }
+.logo svg { width: 26px; height: 26px; }
+
+.transport { display: flex; align-items: center; gap: 4px; padding: 0 14px 0 4px; }
+.ib {
+  width: 32px; height: 32px; border-radius: var(--r-ctrl);
+  display: grid; place-items: center; color: var(--ink2); flex: none;
+  transition: background 0.14s, color 0.14s, transform 0.1s;
+}
+.ib:hover { background: var(--raise); color: var(--ink); }
+.ib:active { transform: scale(0.93); }
+.ib[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+
+.pp {
+  width: 40px; height: 40px; border-radius: 50%;
+  background: var(--ink); color: var(--sheet);
+  display: grid; place-items: center; margin: 0 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  transition: transform 0.12s, background 0.15s;
+}
+.pp:hover { transform: scale(1.04); background: var(--accent); color: var(--accent-ink); }
+.pp:active { transform: scale(0.95); }
+
+.now {
+  display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px;
+  align-items: center; max-width: 600px; width: 100%; justify-self: center;
+}
+.now .cov-btn {
+  width: 52px; height: 52px; border-radius: 8px; overflow: hidden;
+  position: relative; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s;
+}
+.now .cov-btn:hover { transform: scale(1.04); }
+.now .cov-btn img, .now .cov-btn svg { width: 100%; height: 100%; display: block; }
+.now .meta { min-width: 0; }
+.now .r1 { display: flex; align-items: center; gap: 8px; height: 24px; }
+.now .tt { display: flex; gap: 7px; align-items: baseline; flex: 1; min-width: 0; }
+.now .tt b { font-weight: 700; font-size: 13.5px; flex: 0 1 auto; }
+.now .tt span { color: var(--muted); font-size: 12.5px; flex: 0 100 auto; }
+
+.heart {
+  width: 26px; height: 26px; display: grid; place-items: center;
+  color: var(--muted); border-radius: 6px; flex: none;
+  transition: color 0.14s, background 0.14s, transform 0.1s;
+}
+.heart:hover { color: var(--ink); background: var(--hover-row); }
+.heart:active { transform: scale(0.88); }
+.heart[aria-pressed="true"] { color: var(--accent); }
+
+.srcbtn {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 600; color: var(--ink2);
+  height: 22px; padding: 0 8px; border-radius: 6px;
+  background: var(--raise); border: 1px solid var(--line);
+  white-space: nowrap; flex: none;
+  transition: background 0.14s, border-color 0.14s;
+}
+.srcbtn:hover, .srcbtn[aria-expanded="true"] { background: var(--raise2); border-color: var(--line-strong); }
+.srcbtn .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+.seek {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px;
+  align-items: center; gap: 8px; font-size: 11px; color: var(--muted);
+  font-variant-numeric: tabular-nums; margin-top: 2px;
+}
+.seek span:last-child { text-align: right; }
+.wave { position: relative; height: 20px; cursor: pointer; touch-action: none; }
+.wave svg { width: 100%; height: 20px; overflow: visible; }
+
+.tools { display: flex; align-items: center; gap: 4px; padding-left: 16px; }
+.vol { display: flex; align-items: center; gap: 7px; color: var(--muted); margin-right: 6px; }
+input[type="range"] { -webkit-appearance: none; appearance: none; background: transparent; width: 74px; height: 18px; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px; border-radius: 3px;
+  background: linear-gradient(90deg, var(--accent) var(--v, 68%), var(--raise2) var(--v, 68%));
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%;
+  background: var(--ink); margin-top: -4px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- Window Body & Sidebar ---------- */
+.body {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr) 0;
+  min-height: 0;
+  transition: grid-template-columns 0.24s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.win.q-open .body { grid-template-columns: var(--side) minmax(0, 1fr) 308px; }
+
+.side {
+  display: flex; flex-direction: column; min-height: 0;
+  padding: 4px 12px 14px;
+  overflow-y: auto; scrollbar-width: none;
+  background: var(--frame);
+}
+.side::-webkit-scrollbar { display: none; }
+
+.search-box {
+  display: flex; align-items: center; gap: 8px; height: 34px; flex: none;
+  border-radius: 9px; background: var(--sheet);
+  border: 1px solid var(--line);
+  padding: 0 10px; color: var(--muted); margin: 0 0 12px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.search-box input { border: 0; background: none; outline: 0; width: 100%; min-width: 0; color: var(--ink); font-size: 12.5px; }
+.search-box input::placeholder { color: var(--muted); }
+.search-box kbd {
+  font-family: inherit; font-size: 10.5px; font-weight: 600;
+  color: var(--muted); background: var(--panel); padding: 1px 5px; border-radius: 4px;
+}
+
+.nav {
+  display: flex; align-items: center; gap: 10px; height: 32px; flex: none;
+  width: 100%; padding: 0 10px; border-radius: 8px;
+  color: var(--ink2); font-size: 13px; font-weight: 500;
+  transition: background 0.14s, color 0.14s;
+}
+.nav:hover { background: var(--hover-row); color: var(--ink); }
+.nav svg { color: var(--muted); width: 16px; height: 16px; flex: none; }
+.nav[aria-current="page"] {
+  background: var(--raise); color: var(--ink); font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.nav[aria-current="page"] svg { color: var(--accent); }
+.nav .mini-art { width: 18px; height: 18px; border-radius: 4px; overflow: hidden; flex: none; }
+.grp {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+  color: var(--muted); padding: 14px 10px 4px; flex: none;
+}
+
+.prov { margin-top: auto; padding-top: 14px; flex: none; border-top: 1px solid var(--line); }
+.prov .lbl { font-size: 11px; font-weight: 700; color: var(--muted); padding: 0 4px 6px; display: flex; justify-content: space-between; align-items: center; }
+.seg {
+  display: flex; background: var(--sheet); border-radius: 9px;
+  padding: 2px; border: 1px solid var(--line); gap: 2px;
+}
+.seg button {
+  flex: 1; text-align: center; height: 26px; border-radius: 7px;
+  font-size: 11.5px; font-weight: 500; color: var(--muted);
+  white-space: nowrap; padding: 0 6px; transition: background 0.15s, color 0.15s;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--raise2); color: var(--ink); font-weight: 700;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+.prov .hint { font-size: 11px; color: var(--muted); padding: 6px 4px 0; line-height: 1.35; }
+
+/* ---------- Main Sheet ---------- */
+.sheet {
+  position: relative; min-width: 0; min-height: 0;
+  background: var(--sheet);
+  border-top-left-radius: var(--r-sheet);
+  box-shadow: inset 1px 1px 0 var(--line);
+  overflow: hidden;
+}
+.scroll { height: 100%; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--raise2) transparent; outline: 0; }
+.page { padding: 26px 32px 44px; max-width: 1100px; }
+
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.head h1 { font-size: 32px; font-weight: 800; letter-spacing: -0.03em; }
+.head p { color: var(--muted); font-size: 13px; padding-bottom: 3px; }
+.sec { margin-top: 32px; }
+.head + .sec, .chips + .sec { margin-top: 8px; }
+.sh { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.sh h2 { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+.sh small { font-size: 12px; color: var(--muted); margin-right: auto; }
+.link {
+  color: var(--ink2); font-size: 12px; font-weight: 600;
+  white-space: nowrap; display: inline-flex; gap: 5px; align-items: center;
+  padding: 4px 8px; border-radius: 6px; margin-right: -8px;
+  transition: color 0.14s, background 0.14s;
+}
+.link:hover { color: var(--accent); background: var(--accent-soft); }
+
+/* ---------- Filter Chips (Android ProviderFilters parity) ---------- */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+.chip {
+  height: 30px; padding: 0 13px; border-radius: var(--r-pill);
+  font-size: 12.5px; font-weight: 600;
+  background: var(--panel); color: var(--ink2);
+  border: 1px solid var(--line);
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.chip:hover { background: var(--raise); color: var(--ink); }
+.chip[aria-pressed="true"] {
+  background: var(--ink); color: var(--sheet); border-color: transparent;
+}
+
+/* ---------- Buttons ---------- */
+.btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 34px; padding: 0 15px; border-radius: var(--r-pill);
+  background: var(--raise); color: var(--ink);
+  border: 1px solid var(--line);
+  font-weight: 600; font-size: 12.5px; white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s, transform 0.1s;
+}
+.btn:hover { background: var(--raise2); border-color: var(--line-strong); }
+.btn:active { transform: scale(0.97); }
+.btn.hot { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn.hot:hover { background: var(--accent-hover); }
+.btn.ghost { background: transparent; border-color: var(--line-strong); }
+.btn.ghost:hover { background: var(--hover-row); }
+.btn.sm { height: 28px; padding: 0 11px; font-size: 12px; }
+
+/* ---------- Tiles & Shelves ---------- */
+.shelf { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px 14px; }
+.shelf-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 14px; }
+.tile { min-width: 0; display: flex; flex-direction: column; }
+.art {
+  position: relative; border-radius: var(--r-art); overflow: hidden;
+  aspect-ratio: 1; background: var(--panel);
+  box-shadow: 0 8px 20px rgba(0,0,0,0.16);
+}
+.art > .open { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.art > .open svg { width: 100%; height: 100%; transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.art:hover > .open svg { transform: scale(1.04); }
+.art::after {
+  content: ""; position: absolute; inset: 0; border-radius: var(--r-art);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); pointer-events: none;
+}
+.pl {
+  position: absolute; right: 8px; bottom: 8px; z-index: 2;
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(21, 11, 20, 0.82); color: #fff;
+  backdrop-filter: blur(8px); opacity: 0; transform: translateY(4px);
+  transition: opacity 0.18s, transform 0.18s, background 0.14s, color 0.14s;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+.art:hover .pl, .art:focus-within .pl, .is-on .pl { opacity: 1; transform: none; }
+.pl:hover, .is-on .pl { background: var(--accent); color: var(--accent-ink); }
+.cap { padding-top: 8px; min-width: 0; }
+.cap b { display: block; font-weight: 600; font-size: 13px; }
+.cap span { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+.is-on .cap b, .row.is-on b { color: var(--accent); }
+
+/* Mix Cards (Android HomeShelves.kt MixCard parity) */
+.mix-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.mix-card {
+  position: relative; height: 188px; border-radius: 16px; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--line);
+  display: flex; align-items: flex-end; text-align: left;
+  box-shadow: 0 10px 26px rgba(0,0,0,0.18);
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+.mix-card:hover { transform: translateY(-2px); border-color: var(--line-strong); }
+.mix-card .collage-bg {
+  position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+}
+.mix-card .collage-bg svg { width: 100%; height: 100%; }
+.mix-card .scrim {
+  position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(15,8,14,0.08) 0%, rgba(15,8,14,0.45) 45%, rgba(15,8,14,0.90) 100%);
+}
+.mix-card .mix-meta {
+  position: relative; z-index: 2; width: 100%; padding: 14px 16px;
+  display: flex; align-items: flex-end; gap: 12px;
+}
+.mix-card .mix-meta h3 { font-size: 20px; font-weight: 800; color: #fbf1f7; letter-spacing: -0.02em; }
+.mix-card .mix-meta p { font-size: 12px; color: rgba(251, 241, 247, 0.80); margin-top: 2px; }
+.mix-play {
+  margin-left: auto; width: 42px; height: 42px; border-radius: 50%; flex: none;
+  display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink);
+  box-shadow: 0 0 22px var(--accent-glow);
+  transition: transform 0.15s;
+}
+.mix-card:hover .mix-play { transform: scale(1.06); }
+
+/* Quick picks multi-column song grid (Android SongGrid + Mac .cols) */
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 18px; }
+.panel-grid {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 16px; padding: 10px 14px;
+}
+
+/* ---------- Song Rows with ⋮ Menu (Android SongMoreButton parity) ---------- */
+.row {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding: 6px 8px; margin: 0 -8px; border-radius: 9px;
+  transition: background 0.12s;
+}
+.row:hover, .row:focus-within, .row.menu-open { background: var(--hover-row); }
+.row .main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.row .cov { width: 42px; height: 42px; border-radius: 6px; overflow: hidden; flex: none; box-shadow: inset 0 0 0 1px var(--line); }
+.row .cov svg { width: 100%; height: 100%; }
+.row .two { min-width: 0; flex: 1; }
+.row b { display: block; font-weight: 600; font-size: 13px; }
+.row .two span { display: block; color: var(--muted); font-size: 12px; }
+.row .act {
+  opacity: 0; width: 28px; height: 28px; flex: none;
+  transition: opacity 0.12s, background 0.12s;
+}
+.row:hover .act, .row:focus-within .act, .row.menu-open .act, .row .heart[aria-pressed="true"] { opacity: 1; }
+.row .more-btn { opacity: 0.72; }
+.row:hover .more-btn, .row.menu-open .more-btn { opacity: 1; }
+.row.menu-open .more-btn { background: var(--raise2); color: var(--ink); }
+
+.list { display: flex; flex-direction: column; gap: 2px; }
+.list .row { display: grid; grid-template-columns: 26px minmax(0, 1.5fr) minmax(0, 1fr) 70px 28px 28px 42px; gap: 10px; align-items: center; }
+.list.compact .row { grid-template-columns: 26px minmax(0, 1fr) 28px 28px 42px; }
+.list .n { color: var(--muted); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+.list .row.is-on .n { color: var(--accent); font-weight: 700; }
+.list .col { color: var(--muted); font-size: 12px; }
+.list .dur { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.badge-src {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10.5px; font-weight: 600; color: var(--ink2);
+  background: var(--panel); border: 1px solid var(--line);
+  padding: 2px 7px; border-radius: 5px; width: fit-content;
+}
+
+/* ---------- Popover Menu (Android SongActions sheet parity) ---------- */
+.pop {
+  position: absolute; z-index: 20; width: 256px;
+  background: var(--pop-bg); border-radius: 12px; padding: 6px;
+  box-shadow: var(--pop-shadow);
+  backdrop-filter: blur(20px);
+}
+.pop-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 8px 9px; margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.pop-head .cov { width: 34px; height: 34px; border-radius: 6px; overflow: hidden; flex: none; }
+.pop-head b { display: block; font-size: 12.5px; font-weight: 700; }
+.pop-head span { display: block; font-size: 11px; color: var(--muted); }
+.pop .pop-grp { font-size: 10.5px; font-weight: 700; color: var(--muted); padding: 6px 8px 3px; }
+.pop .pop-sep { height: 1px; background: var(--line); margin: 4px 6px; }
+.pop button.mi {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 6px 8px; border-radius: 7px; font-size: 12.5px; font-weight: 500;
+  color: var(--ink); transition: background 0.1s;
+}
+.pop button.mi:hover { background: var(--accent-soft); color: var(--ink); }
+.pop button.mi svg { width: 15px; height: 15px; color: var(--ink2); flex: none; }
+.pop button.mi:hover svg { color: var(--accent); }
+.pop button.mi.hot-item { color: var(--accent); font-weight: 600; }
+.pop button.mi.hot-item svg { color: var(--accent); }
+
+/* ---------- Queue Side Panel ---------- */
+.queue {
+  position: relative; background: var(--panel);
+  border-left: 1px solid var(--line);
+  display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+}
+.qh { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px 14px; border-bottom: 1px solid var(--line); }
+.qh .seg { flex: 1; }
+.qs { overflow-y: auto; flex: 1; padding: 6px 14px 18px; scrollbar-width: thin; }
+.ql { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; color: var(--muted); margin: 14px 0 6px; }
+.ql button { color: var(--ink2); font-weight: 600; }
+.ql button:hover { color: var(--accent); }
+.auto {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between;
+  border-top: 1px solid var(--line); padding: 11px 14px; font-size: 12px;
+}
+.auto span span { display: block; color: var(--muted); font-size: 11px; margin-top: 1px; }
+.sw { width: 34px; height: 20px; border-radius: 20px; background: var(--raise2); position: relative; flex: none; transition: background 0.16s; }
+.sw::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: left 0.16s; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+.sw[aria-checked="true"] { background: var(--accent); }
+.sw[aria-checked="true"]::after { left: 16px; }
+
+/* ---------- Toast ---------- */
+.toast {
+  position: absolute; z-index: 30; left: 50%; bottom: 18px;
+  transform: translate(-50%, 10px); background: var(--ink); color: var(--sheet);
+  padding: 8px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Floating Theme & Accent Switcher (outside window) ---------- */
+.preview-dock {
+  position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 100;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--frame-glass); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--line-strong); border-radius: 999px;
+  padding: 6px 10px 6px 14px;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+}
+.preview-dock .pd-link {
+  font-weight: 700; color: var(--ink2); padding: 4px 8px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.preview-dock .pd-link:hover { background: var(--hover-row); color: var(--ink); }
+.preview-dock .pd-sep { width: 1px; height: 18px; background: var(--line-strong); }
+.pd-theme {
+  display: inline-flex; background: var(--sheet); border: 1px solid var(--line);
+  border-radius: 999px; padding: 2px; gap: 2px;
+}
+.pd-theme button {
+  padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--muted);
+}
+.pd-theme button[aria-pressed="true"] { background: var(--raise2); color: var(--ink); }
+.pd-accents { display: flex; align-items: center; gap: 6px; padding-right: 4px; }
+.pd-dot {
+  width: 20px; height: 20px; border-radius: 50%; position: relative;
+  border: 2px solid transparent; transition: transform 0.14s, border-color 0.14s;
+}
+.pd-dot:hover { transform: scale(1.12); }
+.pd-dot[aria-pressed="true"] { border-color: var(--ink); transform: scale(1.08); }
+
+
+</style>
+</head>
+<body>
+<div class="stage" id="stage" data-theme="dark" data-accent="berry">
+  <div class="win" id="win">
+    <header class="bar" id="bar"></header>
+    <div class="body">
+      <nav class="side" id="side" aria-label="Hum navigation"></nav>
+      <main class="sheet">
+        <div class="scroll" id="scroll" tabindex="-1">
+          <div class="page" id="page">
+            
+  <div class="head">
+    <div>
+      <h1>Home</h1>
+      <p>Picked for you by YouTube Music · Connected as Ananya</p>
+    </div>
+    <div class="btns">
+      <button class="btn hot" onclick="showToast('Playing Quick picks mix')">Play mix</button>
+      <button class="btn" onclick="showToast('Refreshed YouTube Music home')">Refresh</button>
+    </div>
+  </div>
+
+  <div class="chips" role="group" aria-label="Home mood filters">
+    <button class="chip" aria-pressed="true">All</button>
+    <button class="chip" aria-pressed="false">Energize</button>
+    <button class="chip" aria-pressed="false">Relax</button>
+    <button class="chip" aria-pressed="false">Focus</button>
+    <button class="chip" aria-pressed="false">Commute</button>
+    <button class="chip" aria-pressed="false">Workout</button>
+  </div>
+
+  <section class="sec">
+    <div class="sh">
+      <h2>Quick picks</h2>
+      <small>Start radio from a song</small>
+      <button class="link" onclick="showToast('Playing all Quick picks')">Play all</button>
+    </div>
+    <div class="panel-grid">
+      <div class="cols" id="quickPicks"></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sh">
+      <h2>Listen again</h2>
+      <small>From your YouTube Music &amp; Mac history</small>
+      <a class="link" data-nav-link href="library.html">See all</a>
+    </div>
+    <div class="shelf" id="listenAgain"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sh">
+      <h2>Mixed for you</h2>
+      <small>Each card plays as one queue</small>
+      <a class="link" data-nav-link href="album-playlist.html">Open mix</a>
+    </div>
+    <div class="mix-row" id="mixRow"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sh">
+      <h2>New from artists you play</h2>
+      <a class="link" data-nav-link href="discover.html">Discover more</a>
+    </div>
+    <div class="shelf" id="newArtists"></div>
+  </section>
+
+          </div>
+        </div>
+        <div class="toast" id="toast" role="status"></div>
+      </main>
+      <aside class="queue" id="queueDrawer" aria-label="Up next"></aside>
+    </div>
+    <div class="pop" id="moreMenu" role="menu" hidden></div>
+  </div>
+</div>
+<script>
+
+const P = (d, f) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="${f?'currentColor':'none'}" stroke="${f?'none':'currentColor'}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  play: P('<path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/>', 1),
+  pause: P('<rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/>', 1),
+  prev: P('<path d="M18.5 6.2v11.6a.8.8 0 0 1-1.25.66L9 12.66a.8.8 0 0 1 0-1.32l8.25-5.8a.8.8 0 0 1 1.25.66z"/><rect x="5" y="5.5" width="2.4" height="13" rx="1"/>', 1),
+  next: P('<path d="M5.5 6.2v11.6a.8.8 0 0 0 1.25.66L15 12.66a.8.8 0 0 0 0-1.32L6.75 5.54a.8.8 0 0 0-1.25.66z"/><rect x="16.6" y="5.5" width="2.4" height="13" rx="1"/>', 1),
+  shuffle: P('<path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3.2-1.6 4.2-3.4M13 10c1-1.7 2.2-3 4-3h3M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5"/>'),
+  repeat: P('<path d="M17 2l3 3-3 3"/><path d="M3 11V9a4 4 0 0 1 4-4h13"/><path d="M7 22l-3-3 3-3"/><path d="M21 13v2a4 4 0 0 1-4 4H4"/>'),
+  queue: P('<path d="M4 6h16M4 11h16M4 16h8"/><path d="M15.5 14.5v6l5-3z" fill="currentColor"/>'),
+  lyrics: P('<path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 9.5h8M8 13h5"/>'),
+  expand: P('<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>'),
+  vol: P('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>'),
+  search: P('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>'),
+  home: P('<path d="m4 10.5 8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>'),
+  compass: P('<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'),
+  spark: P('<path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z"/><path d="M18.5 16.5v4M16.5 18.5h4"/>'),
+  clock: P('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.8l3.2 1.9"/>'),
+  heart: P('<path d="M12 19.5S4 15 4 9.4C4 6.9 5.9 5 8.3 5c1.6 0 3 .9 3.7 2.2C12.7 5.9 14.1 5 15.7 5 18.1 5 20 6.9 20 9.4c0 5.6-8 10.1-8 10.1z"/>'),
+  heartF: P('<path d="M12 19.5S4 15 4 9.4C4 6.9 5.9 5 8.3 5c1.6 0 3 .9 3.7 2.2C12.7 5.9 14.1 5 15.7 5 18.1 5 20 6.9 20 9.4c0 5.6-8 10.1-8 10.1z"/>', 1),
+  disc: P('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/>'),
+  person: P('<circle cx="12" cy="8.5" r="3.7"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>'),
+  note: P('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'),
+  down: P('<path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14"/>'),
+  plus: P('<path d="M12 5v14M5 12h14"/>'),
+  sliders: P('<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--frame)"/><circle cx="15" cy="12" r="2" fill="var(--frame)"/><circle cx="10" cy="17" r="2" fill="var(--frame)"/>'),
+  x: P('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
+  back: P('<path d="m14.5 6-6 6 6 6"/>'),
+  chev: P('<path d="m7 10 5 5 5-5"/>'),
+  chevR: P('<path d="m9 6 6 6-6 6"/>'),
+  check: P('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  more: P('<circle cx="12" cy="5.5" r="1.65"/><circle cx="12" cy="12" r="1.65"/><circle cx="12" cy="18.5" r="1.65"/>', 1),
+  radio: P('<circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.5 18.5a9.5 9.5 0 0 1 0-13M18.5 5.5a9.5 9.5 0 0 1 0 13"/>'),
+  thumbUp: P('<path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zm0 0 4-7a2 2 0 0 1 3 1.7V9h4.6a2 2 0 0 1 2 2.3l-1.2 7a2 2 0 0 1-2 1.7H7"/>'),
+  thumbDown: P('<path d="M7 13V4H4a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h3zm0 0 4 7a2 2 0 0 0 3-1.7V15h4.6a2 2 0 0 0 2-2.3l-1.2-7a2 2 0 0 0-2-1.7H7"/>'),
+  ext: P('<path d="M14 5h5v5M10 14 19 5M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>'),
+  link: P('<path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/>'),
+  share: P('<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.9 15.8 6.6M8.2 13.1l7.6 4.3"/>'),
+  lock: P('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>'),
+  libAdd: P('<path d="M4 6h10M4 11h10M4 16h6"/><path d="M17 13v6M14 16h6"/>')
+};
+
+const PALETTES = {
+  room:      ['#2b1228', '#ff4d9d', '#7b2869', '#ffd1e6'],
+  sea:       ['#112438', '#4fa3d1', '#1e5078', '#bfe6ff'],
+  flowers:   ['#3a1a0d', '#f59e0b', '#b45309', '#fde68a'],
+  poplars:   ['#132a1d', '#34d399', '#0f5c40', '#bbf7d0'],
+  sunset:    ['#2b141a', '#fb7185', '#9f1239', '#fecdd3'],
+  redfuji:   ['#24162b', '#e879f9', '#6b21a8', '#f5d0fe'],
+  call:      ['#1a1423', '#818cf8', '#3730a3', '#c7d2fe'],
+  lilies:    ['#14242b', '#38bdf8', '#0e7490', '#bae6fd'],
+  fireworks: ['#1d1128', '#f472b6', '#7e22ce', '#fbcfe8'],
+  raga:      ['#361c10', '#fb923c', '#9a3412', '#fed7aa'],
+  turner:    ['#291d14', '#eab308', '#854d0e', '#fef08a'],
+  cedar:     ['#10231c', '#2dd4bf', '#115e59', '#99f6e4'],
+  rain:      ['#161e2e', '#60a5fa', '#1e40af', '#dbeafe'],
+  swing:     ['#281629', '#c084fc', '#6d28d9', '#e9d5ff']
+};
+
+function artSvg(key, label = '') {
+  const [bg, c1, c2, c3] = PALETTES[key] || PALETTES.room;
+  const h = [...key].reduce((a, ch) => (a * 33 + ch.charCodeAt(0)) % 360, 17);
+  const cx1 = 22 + (h % 45), cy1 = 22 + ((h * 3) % 45);
+  const cx2 = 76 - (h % 35), cy2 = 74 - ((h * 2) % 35);
+  const variant = h % 3;
+  let shapes = '';
+  if (variant === 0) {
+    shapes = `<circle cx="${cx1}" cy="${cy1}" r="36" fill="${c1}" opacity="0.82"/>
+      <circle cx="${cx2}" cy="${cy2}" r="28" fill="${c2}" opacity="0.85"/>
+      <path d="M0 78 Q 48 ${52 + (h%18)} 100 72 L100 100 L0 100 Z" fill="${c3}" opacity="0.24"/>
+      <circle cx="${cx1}" cy="${cy1}" r="11" fill="${c3}" opacity="0.72"/>`;
+  } else if (variant === 1) {
+    shapes = `<rect x="14" y="14" width="72" height="72" rx="18" transform="rotate(${h%25} 50 50)" fill="${c2}" opacity="0.78"/>
+      <circle cx="${cx2}" cy="${cy1}" r="26" fill="${c1}" opacity="0.88"/>
+      <line x1="12" y1="76" x2="88" y2="24" stroke="${c3}" stroke-width="4" stroke-linecap="round" opacity="0.55"/>`;
+  } else {
+    shapes = `<path d="M-10 85 C 25 25, 65 95, 110 30 L 110 110 L -10 110 Z" fill="${c2}" opacity="0.85"/>
+      <circle cx="${cx1}" cy="${cy1}" r="22" fill="${c1}" opacity="0.92"/>
+      <circle cx="${cx2}" cy="${cy2}" r="12" fill="${c3}" opacity="0.75"/>`;
+  }
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}">
+    <defs><linearGradient id="g-${key}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg}"/><stop offset="100%" stop-color="${c2}" stop-opacity="0.65"/></linearGradient></defs>
+    <rect width="100" height="100" fill="url(#g-${key})"/>
+    ${shapes}
+  </svg>`;
+}
+
+const CATALOG = {
+  room:      { title: 'Dusk Rooms',         artist: 'Aanya Rao',        year: 2026, mood: 'Unhurried', dur: '14:13', tracks: [['Shaam Dhale','3:44'],['Under the Eaves','3:06'],['Kinare','3:25'],['Lamp Left On','3:58']] },
+  sea:       { title: 'Low Tide Letters',   artist: 'Mira Sol',         year: 2025, mood: 'Bright',    dur: '14:00', tracks: [['Salt Window','3:32'],['Mild Weather','3:28'],['Far Shore Radio','4:01'],['Postmark','2:59']] },
+  flowers:   { title: 'Marigold Hours',     artist: 'Neel Varma',       year: 2026, mood: 'Bright',    dur: '14:51', tracks: [['Paper Lanterns','4:08'],['Window Seat','3:34'],['Orange Peel Sky','3:16'],['Genda','3:53']] },
+  poplars:   { title: 'Two Poplars',        artist: 'The Alpine Years', year: 2024, mood: 'Bright',    dur: '15:41', tracks: [['Switchback','3:21'],['Tall Green','4:17'],['Thin Air','3:39'],['Walk Down Slowly','4:24']] },
+  sunset:    { title: 'Last Light Country', artist: 'Hollow Pines',     year: 2025, mood: 'Late drive',dur: '16:16', tracks: [['Second Courtyard','3:55'],['Ember Line','4:21'],['No Signal Past Here','4:47'],['Cabin Light','3:13']] },
+  redfuji:   { title: 'Clear South Wind',   artist: 'Kaito Mori',       year: 2026, mood: 'Focus',     dur: '14:36', tracks: [['Olive Hour','3:17'],['Warm Stone','4:31'],['First Train','3:02'],['Ridge','3:46']] },
+  call:      { title: 'The Call',           artist: 'Ines Vale',        year: 2025, mood: 'Late drive',dur: '15:13', tracks: [['Northbound Glass','4:23'],['Last Platform','3:49'],['Red Earth','3:24'],['Answer Me','3:37']] },
+  lilies:    { title: 'Slow Water',         artist: 'Ode Lanes',        year: 2023, mood: 'Unhurried', dur: '16:06', tracks: [['Quiet Arcade','3:42'],['Reed Bed','5:05'],['Violet Hour','4:08'],['Still','3:11']] },
+  fireworks: { title: 'Over the Bridge',    artist: 'Sumida Club',      year: 2026, mood: 'Late drive',dur: '14:41', tracks: [['Night Barges','3:52'],['Flare','3:08'],['Two Tickets','3:35'],['Home by the River','4:06']] },
+  raga:      { title: 'Maru Evenings',      artist: 'Ishaan Kulkarni',  year: 2024, mood: 'Unhurried', dur: '14:08', tracks: [['Maru','5:18'],['Desert Road Alap','4:36'],['Saffron Field','4:14']] },
+  turner:    { title: 'River Fires',        artist: 'Marlow Ash',       year: 2025, mood: 'Late drive',dur: '11:59', tracks: [['Glow Across Water','4:03'],['Westminster, Late','4:27'],['Smoke Signal','3:29']] },
+  cedar:     { title: 'Cedar Avenue',       artist: 'Aoi Tanabe',       year: 2024, mood: 'Focus',     dur: '12:38', tracks: [['Long Corridor','4:11'],['Between the Trunks','4:48'],['Pink at the Top','3:39']] },
+  rain:      { title: 'Sudden Shower',      artist: 'Ode Lanes',        year: 2026, mood: 'Monsoon',   dur: '10:55', tracks: [['Run for Cover','3:01'],['Bridge in Rain','4:04'],['After, Petrichor','3:50']] },
+  swing:     { title: 'Hindol',             artist: 'Meera Das',        year: 2025, mood: 'Monsoon',   dur: '12:53', tracks: [['Jhoola','4:16'],['Cloud Gathering','4:54'],['Willow Song','3:43']] }
+};
+
+function renderBrandLogo() {
+  return `<svg viewBox="10 14 88 84" fill="none" aria-hidden="true">
+    <rect x="10" y="14" width="88" height="84" rx="22" fill="#241322"/>
+    <path d="M27 66V56a27 27 0 0 1 54 0v10" stroke="#ff4d9d" stroke-width="9" stroke-linecap="round"/>
+    <rect x="20" y="61" width="15" height="26" rx="7.5" fill="#ff4d9d"/>
+    <rect x="73" y="61" width="15" height="26" rx="7.5" fill="#ff4d9d"/>
+    <path d="M43 74c4.5-8 7.5-8 11 0s6.5 8 11 0" stroke="#fbf1f7" stroke-width="5.5" stroke-linecap="round"/>
+  </svg>`;
+}
+
+function initChrome(activeId, opts = {}) {
+  const params = new URLSearchParams(location.search);
+  const stage = document.getElementById('stage');
+  let theme = params.get('theme') || localStorage.getItem('hum-revamp-theme') || 'dark';
+  let accent = params.get('accent') || localStorage.getItem('hum-revamp-accent') || 'berry';
+  if (!['dark', 'light'].includes(theme)) theme = 'dark';
+  if (!['berry', 'blue', 'mint', 'amber'].includes(accent)) accent = 'berry';
+
+  function applyLook() {
+    stage.dataset.theme = theme;
+    stage.dataset.accent = accent;
+    localStorage.setItem('hum-revamp-theme', theme);
+    localStorage.setItem('hum-revamp-accent', accent);
+    document.querySelectorAll('[data-set-theme]').forEach(b => b.setAttribute('aria-pressed', b.dataset.setTheme === theme));
+    document.querySelectorAll('[data-set-accent]').forEach(b => b.setAttribute('aria-pressed', b.dataset.setAccent === accent));
+    document.querySelectorAll('a[data-nav-link]').forEach(a => {
+      const base = a.getAttribute('href').split('?')[0];
+      a.setAttribute('href', `${base}?theme=${theme}&accent=${accent}`);
+    });
+  }
+
+  // Render header playback bar
+  const bar = document.getElementById('bar');
+  if (bar) {
+    bar.innerHTML = `
+      <div class="brand">
+        <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+        <a class="logo" data-nav-link href="home.html" title="Hum Home">${renderBrandLogo()}<span>hum</span></a>
+      </div>
+      <div class="transport">
+        <button class="ib" id="btnPrev" aria-label="Previous song">${I.prev}</button>
+        <button class="pp" id="btnPlay" aria-label="Pause" data-playing="true">${I.pause}</button>
+        <button class="ib" id="btnNext" aria-label="Next song">${I.next}</button>
+      </div>
+      <div class="now">
+        <a class="cov-btn" data-nav-link href="now-playing.html" title="Open Listening Room">${artSvg('room', 'Dusk Rooms cover')}</a>
+        <div class="meta">
+          <div class="r1">
+            <div class="tt"><b class="ell" id="barTitle">Shaam Dhale</b><span class="ell" id="barArtist">Aanya Rao</span></div>
+            <button class="heart" id="barHeart" aria-pressed="true" aria-label="Save song">${I.heartF}</button>
+            <button class="srcbtn" id="barSrc" title="Audio source"><span class="dot"></span><span>YouTube Music · AAC</span></button>
+          </div>
+          <div class="seek">
+            <span id="barNow">1:17</span>
+            <div class="wave" id="barWave" role="slider" tabindex="0" aria-label="Playback position" aria-valuemin="0" aria-valuemax="224" aria-valuenow="77">
+              <svg id="waveSvg" aria-hidden="true">
+                <path id="wRest" stroke="var(--raise2)" stroke-width="3" stroke-linecap="round" fill="none"/>
+                <path id="wDone" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                <circle id="wDot" r="4.5" fill="var(--ink)"/>
+              </svg>
+            </div>
+            <span id="barEnd">3:44</span>
+          </div>
+        </div>
+      </div>
+      <div class="tools">
+        <label class="vol"><span>${I.vol}</span><span class="sr">Volume</span><input type="range" id="volRange" min="0" max="100" value="68" style="--v:68%"></label>
+        <a class="ib" data-nav-link href="now-playing.html" aria-label="Open Listening Room" title="Listening Room" ${activeId==='now-playing'?'aria-pressed="true"':''}>${I.expand}</a>
+        <button class="ib" id="btnLyricsToggle" aria-label="Lyrics" title="Lyrics" aria-pressed="false">${I.lyrics}</button>
+        <button class="ib" id="btnQueueToggle" aria-label="Up next" title="Up next" aria-pressed="false">${I.queue}</button>
+      </div>`;
+  }
+
+  // Render sidebar
+  const side = document.getElementById('side');
+  if (side) {
+    const item = (href, id, icon, label, isArt = false) =>
+      `<a class="nav" data-nav-link href="${href}" ${activeId===id?'aria-current="page"':''}>
+        ${isArt ? `<span class="mini-art">${artSvg(icon)}</span>` : I[icon]}
+        <span class="t ell">${label}</span>
+      </a>`;
+    side.innerHTML = `
+      <form class="search-box" onsubmit="event.preventDefault(); location.href='search.html?theme='+document.getElementById('stage').dataset.theme+'&accent='+document.getElementById('stage').dataset.accent;">
+        ${I.search}<input type="search" id="sideSearch" placeholder="Search" value="${opts.searchVal||''}" autocomplete="off"><kbd>⌘K</kbd>
+      </form>
+      ${item('home.html', 'home', 'home', 'Home')}
+      <div class="grp">Explore</div>
+      ${item('discover.html', 'discover', 'compass', 'Discover')}
+      ${item('library.html#recent', 'recent', 'clock', 'Recently Played')}
+      ${item('library.html', 'library', 'disc', 'Online Library')}
+      <div class="grp">Library</div>
+      ${item('library.html#saved', 'saved', 'heart', 'Saved')}
+      ${item('album-playlist.html', 'album', 'disc', 'Albums')}
+      ${item('search.html#artists', 'artists', 'person', 'Artists')}
+      ${item('library.html#songs', 'songs', 'note', 'Songs')}
+      <button class="nav" onclick="showToast('Select audio files or a folder to import…')">${I.plus}<span class="t ell">Import Audio</span></button>
+      <div class="grp">Playlists</div>
+      ${item('album-playlist.html', 'playlist', 'rain', 'Monsoon Evenings', true)}
+      ${item('album-playlist.html?pl=slow', 'pl2', 'sea', 'Slow Mornings', true)}
+      ${item('album-playlist.html?pl=drive', 'pl3', 'fireworks', 'Night Drive', true)}
+      <button class="nav" onclick="showToast('New playlist dialog')">${I.plus}<span class="t ell">New Playlist</span></button>
+      <div style="margin-top:auto"></div>
+      <div style="padding-top:10px">
+        ${item('settings.html', 'settings', 'sliders', 'Settings')}
+        ${item('signin.html', 'signin', 'lock', 'Sign-in Window')}
+      </div>
+      <div class="prov">
+        <div class="lbl"><span>Picks from</span><span style="color:var(--accent);font-weight:600">Connected</span></div>
+        <div class="seg" role="group" aria-label="Recommendation source">
+          <button data-prov="yt" aria-pressed="true">YouTube</button>
+          <button data-prov="sp" aria-pressed="false">Spotify</button>
+          <button data-prov="local" aria-pressed="false">Mac</button>
+        </div>
+        <p class="hint">Audio plays from YouTube Music or your local library.</p>
+      </div>`;
+  }
+
+  // Render floating preview dock outside window
+  const dock = document.createElement('div');
+  dock.className = 'preview-dock';
+  dock.setAttribute('aria-label', 'Preview theme and accent controls');
+  dock.innerHTML = `
+    <a class="pd-link" data-nav-link href="index.html">← All Screens</a>
+    <span class="pd-sep"></span>
+    <div class="pd-theme" role="group" aria-label="Theme">
+      <button data-set-theme="dark" aria-pressed="${theme==='dark'}">Dark</button>
+      <button data-set-theme="light" aria-pressed="${theme==='light'}">Light</button>
+    </div>
+    <span class="pd-sep"></span>
+    <div class="pd-accents" role="group" aria-label="Accent colour">
+      <button class="pd-dot" data-set-accent="berry" style="background:#ff4d9d" title="Berry (Default)" aria-label="Berry accent"></button>
+      <button class="pd-dot" data-set-accent="blue"  style="background:#7eb9ff" title="Blue" aria-label="Blue accent"></button>
+      <button class="pd-dot" data-set-accent="mint"  style="background:#77e3b8" title="Mint" aria-label="Mint accent"></button>
+      <button class="pd-dot" data-set-accent="amber" style="background:#ffbd69" title="Amber" aria-label="Amber accent"></button>
+    </div>`;
+  stage.appendChild(dock);
+
+  dock.addEventListener('click', e => {
+    const t = e.target.closest('[data-set-theme]');
+    if (t) { theme = t.dataset.setTheme; applyLook(); }
+    const a = e.target.closest('[data-set-accent]');
+    if (a) { accent = a.dataset.setAccent; applyLook(); }
+  });
+
+  applyLook();
+
+  // Interactive waveform + play/pause + provider toggle + heart
+  let playing = true, pos = 77, dur = 224;
+  function drawWave() {
+    const wEl = document.getElementById('barWave');
+    if (!wEl) return;
+    const w = wEl.clientWidth || 380;
+    const x = Math.max(0, Math.min(1, pos / dur)) * w;
+    const amp = playing ? 3.5 : 0;
+    let d = 'M1 10';
+    for (let i = 2; i <= x; i += 2) {
+      const ease = Math.min(1, i / 14, (x - i) / 14);
+      const y = 10 + Math.sin((i / 18) * Math.PI * 2) * amp * Math.max(0, ease);
+      d += ` L${i} ${y.toFixed(2)}`;
+    }
+    d += ` L${x.toFixed(1)} 10`;
+    document.getElementById('wDone').setAttribute('d', d);
+    document.getElementById('wRest').setAttribute('d', x < w - 8 ? `M${x + 7} 10H${w - 2}` : '');
+    document.getElementById('wDot').setAttribute('cx', x);
+    document.getElementById('wDot').setAttribute('cy', 10);
+    document.getElementById('barNow').textContent = Math.floor(pos/60) + ':' + String(Math.floor(pos%60)).padStart(2,'0');
+  }
+  drawWave();
+  window.addEventListener('resize', drawWave);
+
+  const btnPlay = document.getElementById('btnPlay');
+  if (btnPlay) {
+    btnPlay.addEventListener('click', () => {
+      playing = !playing;
+      btnPlay.innerHTML = playing ? I.pause : I.play;
+      btnPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+      drawWave();
+    });
+  }
+  const barWave = document.getElementById('barWave');
+  if (barWave) {
+    barWave.addEventListener('pointerdown', e => {
+      const r = barWave.getBoundingClientRect();
+      pos = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur;
+      drawWave();
+    });
+  }
+  const barHeart = document.getElementById('barHeart');
+  if (barHeart) {
+    barHeart.addEventListener('click', () => {
+      const on = barHeart.getAttribute('aria-pressed') !== 'true';
+      barHeart.setAttribute('aria-pressed', on);
+      barHeart.innerHTML = on ? I.heartF : I.heart;
+      showToast(on ? 'Saved to your library' : 'Removed from Saved');
+    });
+  }
+  const volRange = document.getElementById('volRange');
+  if (volRange) volRange.addEventListener('input', e => e.target.style.setProperty('--v', e.target.value + '%'));
+
+  document.querySelectorAll('[data-prov]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-prov]').forEach(b => b.setAttribute('aria-pressed', b === btn));
+      const names = { yt: 'YouTube Music', sp: 'Spotify', local: 'On this Mac' };
+      showToast('Picks switched to ' + names[btn.dataset.prov]);
+    });
+  });
+
+  const win = document.getElementById('win');
+  const qDrawer = document.getElementById('queueDrawer');
+  const btnQ = document.getElementById('btnQueueToggle');
+  const btnL = document.getElementById('btnLyricsToggle');
+  let drawerTab = 'next';
+
+  function renderDrawer() {
+    if (!qDrawer) return;
+    const isOpen = win.classList.contains('q-open');
+    if (btnQ) btnQ.setAttribute('aria-pressed', isOpen && drawerTab === 'next');
+    if (btnL) btnL.setAttribute('aria-pressed', isOpen && drawerTab === 'lyrics');
+    const up = [
+      ['redfuji', 'Warm Stone', 'Kaito Mori', '4:31'],
+      ['lilies', 'Violet Hour', 'Ode Lanes', '4:08'],
+      ['room', 'Under the Eaves', 'Aanya Rao', '3:06'],
+      ['room', 'Kinare', 'Aanya Rao', '3:25']
+    ];
+    const auto = [
+      ['raga', 'Maru', 'Ishaan Kulkarni', '5:18'],
+      ['sea', 'Salt Window', 'Mira Sol', '3:32']
+    ];
+    const lyr = [
+      'धीरे धीरे शाम ढले',
+      'खिड़की पर रुकी रोशनी',
+      'कमरे में उतरता साया',
+      'हवा में तेरा नाम चले',
+      'मैं भी थोड़ा रुक जाऊँ',
+      'चुपके चुपके रात आए'
+    ];
+    qDrawer.innerHTML = `
+      <div class="qh">
+        <div class="seg" role="tablist">
+          <button data-dtab="next" aria-pressed="${drawerTab==='next'}">Up next</button>
+          <button data-dtab="lyrics" aria-pressed="${drawerTab==='lyrics'}">Lyrics</button>
+        </div>
+        <button class="ib" id="closeDrawerBtn" aria-label="Close panel">${I.x}</button>
+      </div>
+      <div class="qs">
+        ${drawerTab === 'next' ? `
+          <div class="ql">Now playing</div>
+          <div class="row is-on"><div class="main"><span class="cov" style="width:36px;height:36px">${artSvg('room')}</span><span class="two"><b class="ell">Shaam Dhale</b><span class="ell">Aanya Rao</span></span></div></div>
+          <div class="ql"><span>Added by you</span><button onclick="showToast('Cleared added songs')">Clear</button></div>
+          ${up.slice(0,2).map(([k,t,a,d])=>`<div class="row"><button class="main" onclick="showToast('Playing ${t}')"><span class="cov" style="width:36px;height:36px">${artSvg(k)}</span><span class="two"><b class="ell">${t}</b><span class="ell">${a}</span></span></button><span class="num" style="font-size:11.5px;color:var(--muted)">${d}</span></div>`).join('')}
+          <div class="ql">Next from Dusk Rooms</div>
+          ${up.slice(2).map(([k,t,a,d])=>`<div class="row"><button class="main" onclick="showToast('Playing ${t}')"><span class="cov" style="width:36px;height:36px">${artSvg(k)}</span><span class="two"><b class="ell">${t}</b><span class="ell">${a}</span></span></button><span class="num" style="font-size:11.5px;color:var(--muted)">${d}</span></div>`).join('')}
+          <div class="ql">Picked by YouTube Music</div>
+          ${auto.map(([k,t,a,d])=>`<div class="row"><button class="main" onclick="showToast('Playing ${t}')"><span class="cov" style="width:36px;height:36px">${artSvg(k)}</span><span class="two"><b class="ell">${t}</b><span class="ell">${a}</span></span></button><span class="num" style="font-size:11.5px;color:var(--muted)">${d}</span></div>`).join('')}
+        ` : `
+          <div style="padding-top:10px">
+            ${lyr.map((line, i)=>`<div style="padding:7px 8px;border-radius:8px;font-size:15px;font-weight:${i===3?700:500};color:${i===3?'var(--ink)':'var(--muted)'};background:${i===3?'var(--accent-soft)':'transparent'}">${line}</div>`).join('')}
+            <a class="link" data-nav-link href="now-playing.html" style="margin:12px 0 0 0">Open Listening Room →</a>
+          </div>
+        `}
+      </div>
+      <div class="auto">
+        <span>Keep playing<span>Similar songs from YouTube Music</span></span>
+        <button class="sw" role="switch" aria-checked="true" onclick="this.setAttribute('aria-checked',this.getAttribute('aria-checked')!=='true')"></button>
+      </div>`;
+    qDrawer.querySelectorAll('[data-dtab]').forEach(b => b.addEventListener('click', () => { drawerTab = b.dataset.dtab; renderDrawer(); }));
+    qDrawer.querySelector('#closeDrawerBtn')?.addEventListener('click', () => {
+      win.classList.remove('q-open'); renderDrawer(); setTimeout(drawWave, 260);
+    });
+    applyLook();
+  }
+
+  if (qDrawer) {
+    renderDrawer();
+    if (btnQ) btnQ.addEventListener('click', () => {
+      const open = !(win.classList.contains('q-open') && drawerTab === 'next');
+      drawerTab = 'next';
+      win.classList.toggle('q-open', open);
+      renderDrawer();
+      setTimeout(drawWave, 260);
+    });
+    if (btnL) btnL.addEventListener('click', () => {
+      const open = !(win.classList.contains('q-open') && drawerTab === 'lyrics');
+      drawerTab = 'lyrics';
+      win.classList.toggle('q-open', open);
+      renderDrawer();
+      setTimeout(drawWave, 260);
+    });
+  }
+
+  // Filter chips toggle
+  document.querySelectorAll('.chips .chip').forEach(ch => {
+    ch.addEventListener('click', () => {
+      ch.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === ch));
+    });
+  });
+}
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2100);
+}
+
+function buildMoreMenuHTML(title, artist, artKey, isYouTube = true) {
+  return `
+    <div class="pop-head">
+      <div class="cov">${artSvg(artKey)}</div>
+      <div style="min-width:0;flex:1"><b class="ell">${title}</b><span class="ell">${artist}</span></div>
+    </div>
+    <button class="mi hot-item" onclick="closeMoreMenu();showToast('Playing ${title}')">${I.play}<span>Play now</span></button>
+    <button class="mi" onclick="closeMoreMenu();showToast('Playing next')">${I.next}<span>Play next</span></button>
+    <button class="mi" onclick="closeMoreMenu();showToast('Added to queue')">${I.queue}<span>Add to queue</span></button>
+    <button class="mi" onclick="closeMoreMenu();showToast('Starting radio from ${title}')">${I.radio}<span>Start radio</span></button>
+    <button class="mi" onclick="closeMoreMenu();showToast('Choose a playlist…')">${I.libAdd}<span>Add to playlist</span></button>
+    <button class="mi" onclick="closeMoreMenu();showToast('Saved to Library')">${I.heart}<span>Save to Library</span></button>
+    ${isYouTube ? `
+      <div class="pop-sep"></div>
+      <div class="pop-grp">YouTube Music account</div>
+      <button class="mi" onclick="closeMoreMenu();showToast('Liked on YouTube Music')">${I.thumbUp}<span>Like on YouTube Music</span></button>
+      <button class="mi" onclick="closeMoreMenu();showToast('Disliked on YouTube Music')">${I.thumbDown}<span>Dislike on YouTube Music</span></button>
+    ` : ''}
+    <div class="pop-sep"></div>
+    <button class="mi" onclick="closeMoreMenu();showToast('Opening in YouTube Music…')">${I.ext}<span>Open in YouTube Music</span></button>
+    <button class="mi" onclick="closeMoreMenu();showToast('Link copied')">${I.link}<span>Copy link</span></button>
+    <button class="mi" onclick="closeMoreMenu();showToast('Sharing song…')">${I.share}<span>Share</span></button>`;
+}
+
+function closeMoreMenu() {
+  const pop = document.getElementById('moreMenu');
+  if (pop) pop.hidden = true;
+  document.querySelectorAll('.row.menu-open').forEach(r => r.classList.remove('menu-open'));
+}
+
+
+initChrome('home');
+document.querySelectorAll('.head .btn.hot').forEach(b => b.innerHTML = I.play + 'Play mix');
+
+const quickData = [
+  ['room', 'Shaam Dhale', 'Aanya Rao'],
+  ['sea', 'Salt Window', 'Mira Sol'],
+  ['flowers', 'Paper Lanterns', 'Neel Varma'],
+  ['redfuji', 'Warm Stone', 'Kaito Mori'],
+  ['call', 'Northbound Glass', 'Ines Vale'],
+  ['lilies', 'Violet Hour', 'Ode Lanes'],
+  ['fireworks', 'Night Barges', 'Sumida Club'],
+  ['raga', 'Maru', 'Ishaan Kulkarni'],
+  ['rain', 'Bridge in Rain', 'Ode Lanes'],
+  ['cedar', 'Pink at the Top', 'Aoi Tanabe'],
+  ['swing', 'Jhoola', 'Meera Das'],
+  ['turner', 'Glow Across Water', 'Marlow Ash']
+];
+document.getElementById('quickPicks').innerHTML = quickData.map(([k, t, a], idx) => `
+  <div class="row${idx===0?' is-on':''}">
+    <button class="main" onclick="showToast('Playing ${t}')">
+      <span class="cov">${artSvg(k, t)}</span>
+      <span class="two"><b class="ell">${t}</b><span class="ell">${a}</span></span>
+    </button>
+    <button class="ib act more-btn" aria-label="More options for ${t}" onclick="openRowMenu(this,'${t}','${a}','${k}')">${I.more}</button>
+  </div>`).join('');
+
+const tileCard = (k, sub) => {
+  const al = CATALOG[k];
+  return `<div class="tile${k==='room'?' is-on':''}">
+    <div class="art">
+      <a class="open" data-nav-link href="album-playlist.html">${artSvg(k, al.title)}</a>
+      <button class="pl" aria-label="Play ${al.title}" onclick="showToast('Playing ${al.title}')">${k==='room'?I.pause:I.play}</button>
+    </div>
+    <div class="cap"><b class="ell">${al.title}</b><span class="ell">${sub || al.artist}</span></div>
+  </div>`;
+};
+document.getElementById('listenAgain').innerHTML = ['room','sea','rain','redfuji','call','lilies'].map(k => tileCard(k)).join('');
+document.getElementById('newArtists').innerHTML = ['flowers','fireworks','swing','cedar','sunset','poplars'].map(k => tileCard(k, CATALOG[k].artist + ' · ' + CATALOG[k].year)).join('');
+
+const mixes = [
+  ['Your Replay Mix', 'Aanya Rao, Mira Sol and more · 24 songs', ['room','sea','lilies','redfuji']],
+  ['Rain & Acoustic', 'Ode Lanes, Meera Das and more · 18 songs', ['rain','swing','cedar','raga']],
+  ['Late Night Synth', 'Sumida Club, Ines Vale and more · 20 songs', ['fireworks','call','turner','sunset']]
+];
+document.getElementById('mixRow').innerHTML = mixes.map(([t, d, arts]) => `
+  <a class="mix-card" data-nav-link href="album-playlist.html">
+    <div class="collage-bg">${arts.map(a => artSvg(a)).join('')}</div>
+    <div class="scrim"></div>
+    <div class="mix-meta">
+      <div style="min-width:0;flex:1"><h3 class="ell">${t}</h3><p class="ell">${d}</p></div>
+      <span class="mix-play" aria-hidden="true">${I.play}</span>
+    </div>
+  </a>`).join('');
+
+function openRowMenu(btn, title, artist, key) {
+  const pop = document.getElementById('moreMenu');
+  document.querySelectorAll('.row.menu-open').forEach(r => r.classList.remove('menu-open'));
+  btn.closest('.row').classList.add('menu-open');
+  pop.innerHTML = buildMoreMenuHTML(title, artist, key, true);
+  const w = document.getElementById('win').getBoundingClientRect();
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.max(12, Math.min(w.width - 270, r.right - w.left - 256)) + 'px';
+  pop.style.top = Math.max(12, Math.min(w.height - 390, r.bottom - w.top + 6)) + 'px';
+  pop.hidden = false;
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('#moreMenu') && !e.target.closest('.more-btn')) closeMoreMenu();
+});
+
+</script>
+</body>
+</html>

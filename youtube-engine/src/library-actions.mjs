@@ -135,7 +135,9 @@ export function createLibraryActions() {
         const setId = remove?.endpoint?.payload?.actions?.find(a => a.setVideoId)?.setVideoId || node.set_video_id || '';
         return { ...song, playlistItemId: setId };
       }).filter(Boolean);
-      return {tracks, skipped: Math.max(0, (page.contents || []).length - tracks.length), title: String(page.title || page.header?.title || ''), hasMore: !!page.has_continuation, editable: owned.has(id)};
+      const editable = owned.has(id) || (args.more && previous?.header?.type === 'MusicEditablePlaylistDetailHeader')
+        || page.header?.type === 'MusicEditablePlaylistDetailHeader';
+      return {tracks, skipped: Math.max(0, (page.contents || []).length - tracks.length), title: String(page.title || page.header?.title || ''), hasMore: !!page.has_continuation, editable};
     }
     if (method === 'playlist-add') return edit(api, id, { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId(args.videoId) });
     if (method === 'playlist-remove') {

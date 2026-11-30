@@ -42,6 +42,12 @@ const playlistSong = (occurrence, id = 'aaaaaaaaaaa') => {
 const playlistPage = feed([{ musicPlaylistShelfRenderer: { playlistId: 'PLowned', contents: [playlistSong('FIRST_OCCURRENCE'), playlistSong('SECOND_OCCURRENCE')],
   continuations: [{ nextContinuationData: { continuation: 'PLAYLIST_NEXT' } }] } }]);
 const playlistNext = { continuationContents: { musicPlaylistShelfContinuation: { contents: [playlistSong('THIRD_OCCURRENCE', 'bbbbbbbbbbb')] } } };
+const library = feed([{gridRenderer: {items: [{musicTwoRowItemRenderer: {
+  ...card('aaaaaaaaaaa', 'Liked Music').musicTwoRowItemRenderer,
+  navigationEndpoint: {browseEndpoint: {browseId: 'VLLM', browseEndpointContextSupportedConfigs: {
+    browseEndpointContextMusicConfig: {pageType: 'MUSIC_PAGE_TYPE_PLAYLIST'}
+  }}}
+}}]}}]);
 const nav = (title, id, params = '') => ({ musicNavigationButtonRenderer: { buttonText: { simpleText: title }, clickCommand: { browseEndpoint: { browseId: id, ...(params ? { params } : {}) } } } });
 const exploreNavigation = { gridRenderer: { items: [nav('Charts', 'FEmusic_charts'), nav('Moods & genres', 'FEmusic_moods_and_genres')] } };
 const charts = feed([carousel('Top songs', [card('ccccccccccc', 'Chart song')])]);
@@ -83,6 +89,7 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
       else if (u.pathname.endsWith('/browse') && bodyIn?.browseId === 'FEmusic_charts') body = charts;
       else if (u.pathname.endsWith('/browse') && bodyIn?.browseId === 'FEmusic_moods_and_genres') body = genres;
       else if (u.pathname.endsWith('/browse') && bodyIn?.browseId === 'FEmusic_category' && bodyIn?.params === 'ROCK') body = rock;
+      else if (u.pathname.endsWith('/browse') && bodyIn?.browseId === 'FEmusic_library_landing') body = library;
       else if (u.pathname.endsWith('/browse') && homePaging !== 'off' && (bodyIn?.browseId === 'FEmusic_home' || bodyIn?.continuation?.startsWith('HOME_'))) body = !bodyIn.continuation ? pagedHome : bodyIn.continuation === 'HOME_ONE' ? homePaging === 'unsupported' ? { responseContext: {} } : continuedHome(homePaging === 'repeat' ? 'HOME_ONE' : 'HOME_TWO', 'Second batch') : continuedHome(null, 'Last batch');
       else if (u.pathname.endsWith('/browse')) body = bodyIn?.continuation === 'PLAYLIST_NEXT' ? playlistNext : bodyIn?.browseId === 'VLPLowned' ? playlistPage : bodyIn?.params === 'RELAX' ? relaxedHome : bodyIn?.browseId === 'FEmusic_explore' ? explore : bodyIn?.browseId === 'MPTRt_fixture' ? related : home;
       else if (u.pathname.endsWith('/next')) body = { contents: { singleColumnMusicWatchNextResultsRenderer: { tabbedRenderer: { watchNextTabbedResultsRenderer: { tabs: [
@@ -144,13 +151,19 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     assert.deepEqual(found.tracks?.map(t => t.id), ['yt:aaaaaaaaaaa', 'yt:bbbbbbbbbbb'], JSON.stringify(found));
     assert.equal(found.tracks[0].artwork, 'https://i.ytimg.com/test-large.jpg'); assert.equal(found.tracks[0].artist, 'Test artist');
     assert(calls.some(c => c.path.endsWith('/search') && c.body.context.client.clientName === 'WEB_REMIX' && c.body.context.client.clientVersion === config.INNERTUBE_CLIENT_VERSION));
+    const songSearchStart = calls.length;
+    assert.deepEqual((await rpc('search-songs', {query: 'test artist'})).tracks.map(t => t.id), ['yt:aaaaaaaaaaa', 'yt:bbbbbbbbbbb']);
+    assert.equal(calls.slice(songSearchStart).filter(c => c.path.endsWith('/search')).length, 1);
+    assert.equal((await rpc('music-library')).error.code, 'AUTH_REQUIRED');
     const audio = await rpc('resolve', { videoId: 'jNQXAC9IVRw' });
     assert.equal(audio.mimeType, 'audio/mp4', JSON.stringify(audio)); assert(audio.url.startsWith('https://r1-synthetic.googlevideo.com/'));
     assert(!calls.some(c => c.path === '/videoplayback'), 'Resolution must not download a duplicate audio probe');
     assert.equal(audio.contentLength, 1024);
     assert(await page.evaluate(() => window.__events.some(e => e.type === 'metadata' && e.artist === 'Test artist')));
     assert(calls.some(c => c.path.endsWith('/player') && c.body.playbackContext.contentPlaybackContext.signatureTimestamp === 12345));
-    playerMode = 'preferAac'; assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw'})).mimeType, 'audio/mp4');
+    playerMode = 'preferAac';
+    assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw'})).mimeType, 'audio/webm');
+    assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw', aacOnly: true})).mimeType, 'audio/mp4');
     playerMode = 'noLength'; assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw'})).contentLength, 1024);
     playerMode = 'cipher';
     const ciphered = await rpc('resolve', { videoId: 'jNQXAC9IVRw' });
@@ -180,6 +193,9 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     const confirmationStart = calls.length;
     await page.evaluate(() => { window.__saved = JSON.stringify({ kind: 'youtube-web', cookie: 'SAPISID=fixture-cookie; SID=fixture-sid', visitorData: 'fixture-visitor', authUser: 1, dataSyncId: 'fixture-account||', clientVersion: 'fixture-version', playerScript: '/s/player/fixture/player_ias.vflset/en_US/base.js', musicContentBoundGvs: false }); });
     assert.equal((await rpc('verify-session')).name, 'Fixture channel');
+    const libraryResult = await rpc('music-library');
+    assert.equal(libraryResult.sections[0].items[0].browseId, 'VLLM');
+    assert.equal(libraryResult.sections[0].items[0].kind, 'playlist');
     assert(!calls.slice(confirmationStart).some(c => c.path === '/'), 'Fresh account verification must not refetch redirected homepages');
     assert(await page.evaluate(() => window.__events.some(e => e.type === 'connected' && e.name === 'Fixture channel')));
     assert(calls.some(c => c.path.endsWith('/account/accounts_list') && c.headers.authorization?.startsWith('SAPISIDHASH ') && c.headers['x-goog-authuser'] === '1' && c.body.context.client.clientName === 'WEB'), 'WEB account check must use the selected authenticated web session');

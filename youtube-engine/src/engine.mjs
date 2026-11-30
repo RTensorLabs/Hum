@@ -135,7 +135,7 @@ async function tube() {
     if (!visitorData) throw failure('WEB_SESSION', 'YouTube did not return a web session. Open sign-in in Settings, or retry.', 'WEB_REMIX bootstrap: missing visitor data');
     const version = config.INNERTUBE_CLIENT_VERSION || musicContext?.client?.clientVersion || saved?.clientVersion;
     if (version) Constants.CLIENTS.YTMUSIC.VERSION = version;
-    const webConfig = saved ? {} : await bootstrap('https://www.youtube.com/' + accountQuery, 'WEB').catch(() => ({}));
+    const webConfig = saved || locale.desktop ? {} : await bootstrap('https://www.youtube.com/' + accountQuery, 'WEB').catch(() => ({}));
     dataSyncId = saved?.dataSyncId || config.DATASYNC_ID || '';
     contentBoundGvs = { YTMUSIC: readsContentBinding(config, 'YTMUSIC'), WEB: readsContentBinding(webConfig, 'WEB') };
     const webVersion = webConfig.INNERTUBE_CLIENT_VERSION || webConfig.INNERTUBE_CONTEXT?.client?.clientVersion;
@@ -152,7 +152,7 @@ async function tube() {
       lang: locale.language || 'en', location: locale.country || 'US', user_agent: locale.userAgent, device_category: 'mobile' });
     // Reuse the actual web client's bootstrap context, instead of inventing an Android/TV profile.
     if (musicContext?.client) Object.assign(api.session.context.client, musicContext.client);
-    else {
+    else if (!locale.desktop) {
       api.session.context.client.osName = 'Android';
       api.session.context.client.osVersion = locale.androidVersion;
       api.session.context.client.platform = 'MOBILE';
@@ -168,10 +168,11 @@ async function tube() {
     api.session.context.client.userAgent = locale.userAgent;
     ensurePlayer(api).catch(() => {});
     // Warm what the first song needs while the user is still browsing.
-    if (saved) attestationChallenge(api).catch(() => {});
+    if (saved && !locale.desktop) attestationChallenge(api).catch(() => {});
     if (saved) {
-      try { emit('connected', await accountProfile(api)); }
-      catch (error) { emit('auth-error', safeError(error)); }
+      const profile = accountProfile(api).then(profile => emit('connected', profile))
+        .catch(error => emit('auth-error', safeError(error)));
+      if (!locale.desktop) await profile;
     }
     return api;
   })().catch(error => { tubePromise = undefined; throw error; });
@@ -241,7 +242,9 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, pre
     const sabr = !!info.streaming_data?.server_abr_streaming_url;
     throw failure(sabr ? 'SABR_UNSUPPORTED' : 'NO_AUDIO', sabr ? 'YouTube returned SABR-only audio. This build cannot play that transport yet.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS'}`);
   }
-  const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId) : formats;
+  const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId)
+    : preference.aacOnly ? formats.filter(f => f.mime_type?.startsWith('audio/mp4;') && /codecs="?mp4a\./i.test(f.mime_type))
+    : formats;
   if (!compatible.length) throw failure('FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
   // A pinned itag (seek / URL refresh) is already the chosen rendition; it is not re-ranked.
   const ranked = requiredFormat ? compatible : rankAudioFormats(compatible, preference);
@@ -430,7 +433,8 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   // Signed in, the account's routes are preferred over a remembered guest route.
   const preferred = signedIn && preferredPath && GUEST_CLIENTS.includes(preferredPath.client) ? null : preferredPath;
   // A forced retry follows a media rejection: skip the path that produced the rejected URL.
-  const skip = (client, verified) => rejected.has(pathId(client, verified)) || (preferred && preferred.client === client && preferred.verified === verified);
+  const skip = (client, verified) => (verified && preference.aacOnly) || rejected.has(pathId(client, verified))
+    || (preferred && preferred.client === client && preferred.verified === verified);
   if (preferred && !forceProof) {
     try { return await attempt(preferred.client, preferred.verified); }
     catch (error) { preferredPath = null; record(preferred.client, error); /* Fall back to the remaining paths. */ }
@@ -480,6 +484,8 @@ function sharedResolve(api, id, forceProof, rejectedPaths, requiredFormat, prefe
 const libraryActions = createLibraryActions();
 const homeCursors = new Set();
 const browsePages = new Map();
+const musicLibraryCursors = new Set();
+let musicLibraryPage;
 globalThis.musicCancelSuggestions = id => {
   if (desiredSuggestions?.id === id) desiredSuggestions = null;
   transportFetch.cancel('suggestions:' + id);
@@ -503,12 +509,25 @@ globalThis.musicCall = async (id, method, args) => {
         const [tracks, playlists] = await Promise.all([search(api, args.query), asLink ? [] : searchPlaylists(api, args.query)]);
         result = { tracks, playlists }; break;
       }
+      case 'search-songs': result = { tracks: await search(api, args.query) }; break;
+      case 'search-playlists': result = { playlists: await searchPlaylists(api, args.query) }; break;
+      case 'music-library': {
+        if (!api.session.logged_in) throw failure('AUTH_REQUIRED', 'Sign in to YouTube Music to load your library.');
+        if (args.more && !musicLibraryPage?.has_continuation) { result = { sections: [], hasMore: false }; break; }
+        const page = args.more ? await fetchBrowseContinuation(api, musicLibraryPage)
+          : await fetchBrowsePage(api, 'FEmusic_library_landing');
+        if (lastMusicLoggedOut === true) throw failure('AUTH_REQUIRED', 'Reconnect YouTube Music to load your library.');
+        advanceHomeCursor(musicLibraryCursors, page, !!args.more);
+        musicLibraryPage = page;
+        result = { sections: sections(page), hasMore: !!page.has_continuation }; break;
+      }
       case 'resolve': {
         const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
         const required = args.requiredFormat || null;
         result = await sharedResolve(api, args.videoId, !!args.forceProof, rejected, required,
           // The original audio, unless the listener chose a language or asked for audio description.
-          { language: typeof args.audioLanguage === 'string' ? args.audioLanguage.slice(0, 16) : null, audioDescription: args.audioDescription === true }); break;
+          { language: typeof args.audioLanguage === 'string' ? args.audioLanguage.slice(0, 16) : null,
+            audioDescription: args.audioDescription === true, aacOnly: args.aacOnly === true }); break;
       }
       case 'confirm-playback': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId) || !PLAYBACK_PATHS.includes(args.playbackPath)) throw failure('OPERATION', 'Invalid playback confirmation.');

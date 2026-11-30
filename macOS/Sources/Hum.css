@@ -1,0 +1,129 @@
+html, body { height: 100%; }
+.win { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
+.lights, #tabLyr, #auto { display: none; }
+/* Prototype rules use --berry; the revamp theme names the same colour --accent. */
+.win { --berry: var(--accent); --berry-ink: var(--accent-ink); --berry-soft: var(--accent-soft); background: var(--frame); color: var(--ink); }
+body { background: var(--canvas, #0d070c); }
+#wRest { stroke: var(--line-strong); }
+#wDone { stroke: var(--accent); }
+#wDot { fill: var(--ink); }
+.prov { display: block; }
+.prov .seg { display: flex; }
+.prov .seg button { flex: 1; }
+.brand { padding-left: 76px; }
+.bar { padding-top: 3px; }
+button:disabled { opacity: .45; cursor: default; }
+[hidden] { display: none !important; }
+
+.album-art {
+  display: grid;
+  place-items: center;
+  color: rgba(255,255,255,.75);
+  background: linear-gradient(140deg, hsl(var(--hue, 312) 38% 47%), hsl(var(--hue, 312) 42% 18%));
+}
+.album-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.album-art > svg { width: 28%; height: auto; }
+.art > .open { display: grid; }
+.hero > .album-art { width: 100%; aspect-ratio: 1; border-radius: 10px; }
+.artist > .album-art { aspect-ratio: 1; border-radius: 50%; margin-bottom: 8px; }
+.now > button { min-width: 0; }
+.now #nArt { display: grid; }
+.local-source { cursor: default; }
+.settings-nav { margin-top: auto; flex-shrink: 0; padding-top: 16px; }
+.empty .btn { margin-top: 12px; }
+.empty-home {
+  min-height: 270px;
+  display: flex;
+  align-items: flex-end;
+  padding: 28px;
+  border-radius: 10px;
+  background: radial-gradient(ellipse at 85% 0%, var(--accent-glow), transparent 66%), var(--panel);
+  border: 1px solid var(--line);
+}
+.empty-home h2 { margin-bottom: 6px; font-size: 25px; }
+.empty-home p { color: var(--ink2); }
+.empty-home .btn { margin-top: 16px; }
+.error { color: var(--ink); padding: 10px 14px; background: var(--accent-soft); border-radius: 8px; margin-bottom: 14px; }
+.seek[aria-disabled=true] .wave { cursor: default; opacity: .5; }
+.qs .row .act { display: grid; }
+#pop { max-height: min(480px, 86%); overflow-y: auto; width: 272px; }
+#pop button:not(.mi) { display: block; }
+.pop-head .album-art { display: grid; }
+dialog {
+  margin: auto; padding: 20px; min-width: 310px;
+  border: 1px solid var(--line); border-radius: 12px;
+  color: var(--ink); background: var(--frame);
+}
+dialog::backdrop { background: rgba(0,0,0,.55); }
+dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; }
+#surroundDialog { width: 400px; }
+#surroundDialog h2 { font-size: 18px; }
+#surroundDetails { color: var(--muted); margin-top: 4px; }
+.surround-options { display: grid; gap: 8px; margin-top: 16px; }
+.surround-options .btn { display: grid; gap: 4px; text-align: left; white-space: normal; }
+.surround-options .btn span { color: var(--ink2); font-size: 12px; font-weight: 400; }
+.surround-options .btn[aria-pressed=true] { border-color: var(--berry); }
+
+.settings-tabs, .setting-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-tabs { margin-bottom: 16px; }
+.settings-tabs .btn[aria-pressed=true] { border-color: var(--berry); color: var(--berry); }
+.settings-card { border: 1px solid var(--line); border-radius: 12px; padding: 0 18px; background: var(--frame); }
+.setting-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; min-height: 64px; padding: 14px 0; }
+.setting-row + .setting-row { border-top: 1px solid var(--line); }
+.setting-row p { margin-top: 5px; color: var(--ink2); }
+.setting-row select { background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font: inherit; }
+.setting-checkbox { display: flex; align-items: center; gap: 10px; }
+.provider-list { margin-top: 12px; }
+.provider-list .row, .list.compact.provider-list .row { display: flex; }
+.provider-list .row > .btn { flex: none; }
+.provider-list .cov { flex: none; width: 44px; height: 44px; border-radius: 5px; }
+.settings-note { color: var(--ink2); padding: 12px 0; border-top: 1px solid var(--line); }
+#onlineLyricsDialog { width: min(520px, 90%); }
+#onlineLyricsText { max-height: 50vh; overflow: auto; margin: 14px 0; white-space: pre-wrap; }
+#onlinePlaylistForm { margin-top: 12px; }
+#onlinePlaylistMessage { margin-top: 6px; color: var(--ink2); }
+
+/* Revamp: Listening Room */
+.page.room-page { padding: 0; max-width: none; height: 100%; }
+.room-stage { grid-template-columns: minmax(0, 1fr) 300px; }
+.room-cover { display: grid; }
+.room-cover img { width: 100%; height: 100%; object-fit: cover; }
+.room-badge { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; min-width: 0; }
+.room-badge-bar .link { margin: 0; font-size: 11px; }
+.room-meta .ell { min-width: 0; }
+.lyrics-col { max-height: calc(100vh - var(--bar) - 64px); }
+.lyrics-src, .lyrics-note { font-size: 12px; color: var(--muted); }
+.lyrics-note { padding: 12px; font-size: 15px; }
+.lyric-line { cursor: default; font-size: 19px; opacity: .8; color: var(--ink2); }
+.lyric-line:hover { opacity: 1; }
+.lyric-gap { height: 14px; }
+.room-q { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--frame); }
+.room-q .qh b { font-size: 13px; flex: 1; }
+@media (max-width: 1080px) {
+  .room-stage { grid-template-columns: minmax(0, 1fr); }
+  .room-q { display: none; }
+}
+@media (max-width: 860px) {
+  .room-main { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+}
+
+/* Revamp: catalogue shelves and settings */
+.shelf { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.tile.round .art, .tile.round .art > .open { border-radius: 50%; }
+.tile .art > .open img { width: 100%; height: 100%; object-fit: cover; }
+.cols .row .act { opacity: .72; }
+@media (max-width: 1100px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.head + .btns { margin-bottom: 16px; }
+.srow h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.srow .seg { min-width: 220px; }
+.srow select { background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; }
+.page { max-width: 1240px; }
+.art > .open.album-art > svg, .room-cover > svg { width: 34%; height: auto; }
+.album-art:not([style*="--hue"]) { background: linear-gradient(140deg, var(--accent-soft), var(--raise)), var(--panel); color: var(--ink2); }
+/* The prototype hides menu icons until checked; revamp menu items always show theirs. */
+.pop button.mi { display: flex; align-items: center; gap: 10px; width: 100%; }
+.pop button.mi svg { visibility: visible; }
+.pop button.mi span { display: inline; color: inherit; font-size: 12.5px; }
+.pop { background: var(--pop-bg); box-shadow: var(--pop-shadow); }
+
+.nav-note { margin: 2px 12px 6px; font-size: 12px; color: var(--t3, rgba(255,255,255,.45)); }
