@@ -580,7 +580,7 @@ class ControlInventoryTest {
         compose.onNodeWithContentDescription("Autoplay radio").performScrollTo().performClick()
         compose.onNodeWithText("Autoplay radio").performClick()
         compose.settingsTab("Appearance")
-        compose.onNodeWithContentDescription("Dark theme").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Black Cherry theme").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Device theme").performClick()
         compose.onNodeWithContentDescription("Moss accent colour").performScrollTo().performClick()
         compose.settingsTab("Privacy")

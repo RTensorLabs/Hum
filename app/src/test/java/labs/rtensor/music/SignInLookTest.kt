@@ -14,8 +14,7 @@ import androidx.test.core.app.ApplicationProvider
 import labs.rtensor.music.data.LookChoice
 import labs.rtensor.music.spotify.SpotifyLoginActivity
 import labs.rtensor.music.spotify.SpotifyWebRuntime
-import labs.rtensor.music.ui.HumNight
-import labs.rtensor.music.ui.HumPaper
+import labs.rtensor.music.ui.humLook
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -61,7 +60,7 @@ class SignInLookTest {
     }
 
     @Test fun spotifySignInTakesTheSavedLookAndTheme() {
-        assertEquals("Dark sign-in is Hum's near-black", HumNight.toArgb(), ground(LookChoice.HUM, "dark", "look-hum-dark-sign-in-spotify"))
-        assertEquals("Light sign-in is Hum's paper", HumPaper.toArgb(), ground(LookChoice.HUM, "light", "look-hum-light-sign-in-spotify"))
+        assertEquals("Dark sign-in uses Black Cherry", humLook(true).background.toArgb(), ground(LookChoice.HUM, "dark", "look-hum-dark-sign-in-spotify"))
+        assertEquals("Light sign-in uses Rosewater", humLook(false).background.toArgb(), ground(LookChoice.HUM, "light", "look-hum-light-sign-in-spotify"))
     }
 }

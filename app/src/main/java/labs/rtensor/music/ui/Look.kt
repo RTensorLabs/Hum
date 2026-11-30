@@ -9,15 +9,11 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
-import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import labs.rtensor.music.data.LookChoice
 import java.util.Locale
-import kotlin.math.max
-import kotlin.math.min
 
 /** Listening room, dark: near-black ground, a lifted panel, warm paper text and a muted grey. */
 internal val RoomNight = Color(0xFF0F1012)
@@ -92,58 +88,24 @@ internal data class Look(
     val field: Shape get() = when (choice) { LookChoice.CLASSIC -> RectangleShape; LookChoice.SOFT -> RoundedCornerShape(14.dp); LookChoice.ROOM -> RoundedCornerShape(24.dp); LookChoice.HUM -> RoundedCornerShape(percent = 50) }
 }
 
-/** Hum, Berry: a plum-black night, a pink-tinted paper day, and one hot pink accent. */
-internal val HumNight = Color(0xFF150B14)
-internal val HumPanel = Color(0xFF241322)
-internal val HumDock = Color(0xFF1B0E1A)
-internal val HumPaper = Color(0xFFFBF1F7)
-internal val HumDayPanel = Color(0xFFF0DCE9)
-internal val HumInk = Color(0xFF1E0F1C)
-internal val HumMuted = Color(0xFFB49AAE)
-internal val HumDayMuted = Color(0xFF6E4F66)
-internal val HumPink = Color(0xFFFF4D9D)
-internal val HumPinkDay = Color(0xFFC8176F)
+private val BlackCherry = Color(0xFF24111C)
+private val CherryChrome = Color(0xFF291621)
+private val CherryText = Color(0xFFFCEAF1)
+private val CherryMuted = Color(0xFFD9B5C6)
+private val Rosewater = Color(0xFFFFF2F3)
+private val RoseText = Color(0xFF3E1930)
 
 internal fun humLook(dark: Boolean): Look = if (dark) Look(
     LookChoice.HUM, dark = true,
-    background = HumNight, panel = HumPanel, text = HumPaper, muted = HumMuted, line = Color(0x1FFFFFFF).compositeOver(HumNight),
-    stage = HumDock, stageText = HumPaper, stageMuted = HumMuted,
+    background = BlackCherry, panel = Color(0xFF341D2A), text = CherryText, muted = CherryMuted,
+    line = CherryText.copy(alpha = .16f).compositeOver(BlackCherry),
+    stage = CherryChrome, stageText = CherryText, stageMuted = CherryMuted,
 ) else Look(
     LookChoice.HUM, dark = false,
-    background = HumPaper, panel = HumDayPanel, text = HumInk, muted = HumDayMuted, line = Color(0xFFE4CBDA),
-    stage = HumDock, stageText = HumPaper, stageMuted = HumMuted,
+    background = Rosewater, panel = Color(0xFFFFF0F2), text = RoseText, muted = Color(0xFF694454),
+    line = RoseText.copy(alpha = .16f).compositeOver(Rosewater),
+    stage = CherryChrome, stageText = CherryText, stageMuted = CherryMuted,
 )
-
-/**
- * Hum's page, panel, dock and text tokens re-hued to [accent], so the background follows the colour
- * scheme: a gold accent gives a warm brown-black night and a cream day, a blue one a blue-black.
- * Lightness is kept, saturation fades with the accent's own (Ink, a grey cover: no tint), and
- * text and muted text are nudged in lightness only where the new hue would drop them under 4.5:1.
- * Berry pink, Hum's own accent, keeps the original tokens exactly.
- */
-internal fun Look.tintedTo(accent: Color): Look {
-    if (!hum || accent == HumPink || accent == HumPinkDay) return this
-    val hue = FloatArray(3).also { ColorUtils.colorToHSL(accent.toArgb(), it) }[0]
-    val chroma = max(accent.red, max(accent.green, accent.blue)) - min(accent.red, min(accent.green, accent.blue))
-    val strength = (chroma / .3f).coerceIn(0f, 1f)
-    fun tint(c: Color): Color {
-        val hsl = FloatArray(3).also { ColorUtils.colorToHSL(c.toArgb(), it) }
-        return Color(ColorUtils.HSLToColor(floatArrayOf(hue, hsl[1] * strength, hsl[2])))
-    }
-    fun fit(c: Color, grounds: List<Color>): Color = closestLightness(c) { candidate -> grounds.all { contrastRatio(candidate, it) >= MinTextContrast } } ?: c
-    val page = tint(background)
-    val card = tint(panel)
-    val dock = tint(stage)
-    return copy(
-        background = page, panel = card, surface = page,
-        text = fit(tint(text), listOf(page, card)),
-        muted = fit(tint(muted), listOf(page, card)),
-        line = if (dark) Color(0x1FFFFFFF).compositeOver(page) else tint(line),
-        stage = dock,
-        stageText = fit(tint(stageText), listOf(dock)),
-        stageMuted = fit(tint(stageMuted), listOf(dock)),
-    )
-}
 
 internal fun roomLook(dark: Boolean): Look = if (dark) Look(
     LookChoice.ROOM, dark = true,

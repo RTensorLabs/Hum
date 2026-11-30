@@ -58,9 +58,13 @@ class AccentUiTest {
     private fun bounds(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInWindow
 
     @Test fun settingsSwatchesAreLabelledSelectableTargetsThatChangeTheAccent() {
-        val state = mutableStateOf(MusicState(look = labs.rtensor.music.data.LookChoice.ROOM, theme = "light", reducedMotion = true))
+        val state = mutableStateOf(MusicState(theme = "light", reducedMotion = true))
         val chosen = mutableListOf<AccentChoice>()
-        compose.setContent { MusicApp(state.value, initialPage = "settings", onAccent = { chosen += it; state.value = state.value.copy(accent = it) }) }
+        compose.setContent {
+            MusicApp(state.value, initialPage = "settings",
+                onTheme = { state.value = state.value.copy(theme = it) },
+                onAccent = { chosen += it; state.value = state.value.copy(accent = it) })
+        }
         compose.settingsTab("Appearance")
         compose.onNodeWithText("Accent colour").performScrollTo().assertIsDisplayed()
         for (choice in AccentChoice.entries) {
@@ -72,11 +76,13 @@ class AccentUiTest {
         // Nobody has chosen yet, so the default Berry is selected.
         compose.onNodeWithContentDescription("Berry accent colour").assertIsSelected()
         compose.onNodeWithContentDescription("Cover accent colour").assertIsNotSelected()
-        compose.onNodeWithContentDescription("Cobalt accent colour").assertIsNotSelected().performClick()
-        compose.runOnIdle { assertEquals(listOf(AccentChoice.COBALT), chosen) }
-        compose.onNodeWithContentDescription("Cobalt accent colour").assertIsSelected()
+        compose.onNodeWithContentDescription("Blue accent colour").assertIsNotSelected().performClick()
+        compose.onNodeWithContentDescription("Rosewater theme").assertIsSelected()
+        compose.onNodeWithContentDescription("Black Cherry theme").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Blue accent colour").assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(AccentChoice.BLUE), chosen) }
         compose.onNodeWithContentDescription("Berry accent colour").assertIsNotSelected()
-        save(snapshot(), "settings-accent-cobalt")
+        save(snapshot(), "settings-accent-blue")
         compose.onNodeWithContentDescription("Cover accent colour").performClick()
         compose.runOnIdle { assertEquals(AccentChoice.COVER, state.value.accent) }
         compose.onNodeWithText("Taken from the artwork of the song that is playing. Berry is used when there is none.").assertExists()
