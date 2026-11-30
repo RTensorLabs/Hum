@@ -128,6 +128,11 @@ private fun SyncedLyricsView(lines: List<LyricLine>, positions: StateFlow<Long>?
             finally { programmatic = false }
         }
     }
+    val scheme = MaterialTheme.colorScheme
+    val accent = LocalAccent.current.accent
+    val activeColour = if (LocalLook.current.hum) remember(accent, scheme.background, scheme.onBackground) {
+        markOn(accent, scheme.background, scheme.onBackground)
+    } else scheme.onBackground
     LazyColumn(Modifier.fillMaxWidth().height(height), state = list, contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding)) {
         itemsIndexed(lines, key = { i, line -> "$i:${line.timeMs}" }) { i, line ->
             val distance = if (active < 0) 2 else kotlin.math.abs(i - active)
@@ -135,7 +140,7 @@ private fun SyncedLyricsView(lines: List<LyricLine>, positions: StateFlow<Long>?
             val scale by animateFloatAsState(if (distance == 0) 1f else .88f, tween(if (reduced) 0 else 320), label = "lyric-scale")
             Text(line.text, Modifier.fillMaxWidth().clickable(role = Role.Button) { onSeek(line.timeMs) }.padding(vertical = 8.dp)
                 .graphicsLayer { this.alpha = alpha; scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, .5f) },
-                fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, color = if (distance == 0) activeColour else scheme.onBackground)
         }
     }
 }

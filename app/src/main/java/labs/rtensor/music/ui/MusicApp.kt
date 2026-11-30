@@ -96,7 +96,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -222,7 +221,7 @@ private fun softScheme(look: Look) = if (look.dark) darkColorScheme(
     surfaceContainerHigh = look.surface, surfaceContainerHighest = look.panel,
 )
 
-/** Hum's Material roles: pink accent, plum surfaces. */
+/** Hum's Material roles use the chosen accent and the current theme's surfaces. */
 private fun humScheme(look: Look, a: AccentColours) = if (look.dark) darkColorScheme(
     primary = a.accent, onPrimary = a.onAccent,
     background = look.background, onBackground = look.text, surface = look.background, onSurface = look.text,
@@ -289,19 +288,15 @@ private const val AccentMs = 240
 fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, accent: AccentChoice = AccentChoice.SIGNAL,
     coverAccent: Color? = null, darkStatusBar: Boolean = false, look: LookChoice = LookChoice.DEFAULT, content: @Composable () -> Unit) {
     val dark = theme == "dark" || (theme == "system" && isSystemInDarkTheme())
-    val looks = remember(look, dark) { lookFor(look, dark) }
+    val tokens = remember(look, dark) { lookFor(look, dark) }
     // Classic is the 0.3.32 Signal look: always the Signal orange, never a cover colour. Soft is
     // the 0.3.31 design: always its own raspberry.
-    val chosen = if (looks.classic) AccentChoice.SIGNAL else accent
-    val target = remember(chosen, dark, coverAccent, looks) {
-        val tokens = looks
+    val chosen = if (tokens.classic) AccentChoice.SIGNAL else accent
+    val target = remember(chosen, dark, coverAccent, tokens) {
         if (tokens.soft) (if (dark) SoftRaspberryNight else SoftRaspberry).let { AccentColours(it, softOnPrimary(dark), it) }
-        else if (tokens.hum && (chosen == AccentChoice.SIGNAL || (chosen == AccentChoice.COVER && coverAccent == null))) (if (dark) HumPink else HumPinkDay).let { AccentColours(it, onAccentFor(it), visibleOnDock(it)) }
+        else if (tokens.hum) humAccent(chosen, dark, coverAccent).let { AccentColours(it, onAccentFor(it), visibleOnDock(it)) }
         else accentColours(chosen, dark, coverAccent.takeIf { tokens.room })
     }
-    // Hum's background follows the accent (a fixed colour, or the cover's). It changes with the accent
-    // rather than blending, because the look is a static local that would recompose everything per frame.
-    val tokens = remember(looks, target.accent) { looks.tintedTo(target.accent) }
     // Respect both the app's reduced-motion setting and the system animator duration scale.
     val instant = LocalReducedMotion.current || !android.animation.ValueAnimator.areAnimatorsEnabled()
     val blend = tween<Color>(if (instant) 0 else AccentMs, easing = Standard)
@@ -500,8 +495,9 @@ fun MusicApp(
             expandedSectionTitle = section?.title
             page = if (section == null) "provider-feed" else "feed-section"
         }) {
-        // Soft's dock is its light surface; the other looks' dock is always dark.
-        MusicTheme(state.theme, darkNavigationBar = (state.look != LookChoice.SOFT && page in rootPages + listOf("collection", "provider-feed", "feed-section")) || tones != null, accent = state.accent,
+        val hasDock = page in rootPages + listOf("collection", "provider-feed", "feed-section")
+        val darkDock = hasDock && (state.look == LookChoice.CLASSIC || state.look == LookChoice.ROOM)
+        MusicTheme(state.theme, darkNavigationBar = darkDock || tones != null, accent = state.accent,
             coverAccent = cover?.accent, darkStatusBar = tones != null, look = state.look) {
     SongActionsHost(state, songActions, onSave, onPlay = { play(it, listOf(it)) },
         onArtist = { onQuery(it); onSearch(); page = root }) {
@@ -515,8 +511,7 @@ fun MusicApp(
                     }
                 },
                 bottomBar = {
-                    if (page in rootPages + listOf("collection", "provider-feed", "feed-section")) {
-                        // The dock is always dark, in light and dark themes alike.
+                    if (hasDock) {
                         val hum = LocalLook.current.hum
                         Column(Modifier.background(if (hum) MaterialTheme.colorScheme.background else LocalLook.current.stage).navigationBarsPadding()) {
                             if (LocalLook.current.soft) HorizontalDivider(thickness = .5.dp, color = MaterialTheme.colorScheme.outline)
@@ -746,7 +741,7 @@ private val navTabs = listOf(
 )
 
 /**
- * Hum's floating pill: icons in a rounded dark capsule, with the chosen tab's pink capsule sliding
+ * Hum's floating pill: icons in a rounded dark capsule, with the chosen tab's accent sliding
  * between them on a spring. Search is the fourth stop; it opens the field rather than a page.
  */
 @Composable
@@ -1806,11 +1801,17 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     val canSkip = !pending
     val upcoming = if (queueIndex >= 0) state.queue.withIndex().drop(queueIndex + 1) else emptyList()
     val tones = LocalPlayerTones.current
-    val ground = if (tones != null) Modifier.background(Brush.verticalGradient(listOf(tones.top, tones.bottom)))
-        else Modifier.background(MaterialTheme.colorScheme.background)
+    val look = LocalLook.current
+    val ground = when {
+        tones != null -> Modifier.background(Brush.verticalGradient(listOf(tones.top, tones.bottom)))
+        look.hum -> {
+            val wash = if (look.dark) Color(0xFF623148) else Color(0xFFEAC9D5)
+            Modifier.background(Brush.verticalGradient(0f to wash, .55f to look.background))
+        }
+        else -> Modifier.background(MaterialTheme.colorScheme.background)
+    }
     OnPlayerTones(ground) {
     val scheme = MaterialTheme.colorScheme
-    val look = LocalLook.current
     val saved = state.saved.any { it.libraryKey() == track.libraryKey() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Soft, as in 0.3.31: a soft, blurred wash of the cover behind everything; it fades with
@@ -3133,7 +3134,8 @@ private fun StatusLine(label: String, ok: Boolean, detail: String) {
  */
 @Composable
 private fun ThemeSelector(theme: String, reduced: Boolean, onTheme: (String) -> Unit) =
-    SlidingSelector(listOf("system" to "Device", "light" to "Light", "dark" to "Dark"), theme, reduced, { "$it theme" }, Role.Tab, onTheme)
+    SlidingSelector(listOf("system" to "Device", "dark" to "Black Cherry", "light" to "Rosewater"),
+        theme, reduced, { "$it theme" }, Role.Tab, onTheme)
 
 @Composable
 private fun SlidingSelector(options: List<Pair<String, String>>, chosen: String, reduced: Boolean, describe: (String) -> String,
@@ -3165,7 +3167,7 @@ private fun SlidingSelector(options: List<Pair<String, String>>, chosen: String,
             Box(Modifier.weight(1f).fillMaxHeight().clip(thumbShape).clickable { onChoose(id) }
                 .semantics { contentDescription = describe(name); this.selected = selected; this.role = role },
                 contentAlignment = Alignment.Center) {
-                // Three options (the looks) get a slightly smaller label so "Listening room" fits on a phone.
+                // Long options get a slightly smaller label to fit the available width.
                 Text(name, fontSize = if (options.size > 2 && options.any { it.second.length > 10 }) 12.sp else 14.sp, color = fg,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = 0.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
@@ -3182,13 +3184,17 @@ private fun SlidingSelector(options: List<Pair<String, String>>, chosen: String,
 @Composable
 private fun AccentSelector(selected: AccentChoice, onAccent: (AccentChoice) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val dark = scheme.background.luminance() < .5f
+    val look = LocalLook.current
     val current = LocalAccent.current.accent
-    val swatch = if (LocalLook.current.classic) RectangleShape else CircleShape
+    val swatch = if (look.classic) RectangleShape else CircleShape
     FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         AccentChoice.entries.forEach { choice ->
             val chosen = choice == selected
-            val colour = (if (choice == AccentChoice.SIGNAL && LocalLook.current.hum) (if (dark) HumPink else HumPinkDay) else fixedAccent(choice, dark)) ?: current.takeIf { chosen }
+            val colour = when {
+                choice == AccentChoice.COVER -> current.takeIf { chosen }
+                look.hum -> humAccent(choice, look.dark)
+                else -> fixedAccent(choice, look.dark)
+            }
             Column(
                 Modifier.width(48.dp).heightIn(min = 48.dp)
                     .selectable(chosen, role = Role.RadioButton) { onAccent(choice) }
@@ -3362,7 +3368,8 @@ private fun MiniPlayer(state: MusicState, onOpen: () -> Unit, onToggle: () -> Un
                     if (look.soft) Artwork(shown, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)), size = 44.dp)
                     else if (look.classic) Box(Modifier.size(width = 8.dp, height = 40.dp).background(LocalAccent.current.onDock))
                     // No glow: the row clips it to a hard-edged rectangle.
-                    else Box(Modifier.size(width = 8.dp, height = 40.dp).clip(RoundedCornerShape(4.dp)).background(LocalAccent.current.onDock))
+                    else Box(Modifier.size(width = 8.dp, height = 40.dp).clip(RoundedCornerShape(4.dp))
+                        .background(if (look.hum) LocalAccent.current.accent else LocalAccent.current.onDock))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                         ScrollingMetadata(shown.title, if (look.soft) TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = dockText)
@@ -3384,14 +3391,18 @@ private fun MiniPlayer(state: MusicState, onOpen: () -> Unit, onToggle: () -> Un
 
 @Composable
 private fun PlayPauseCircle(playing: Boolean, loading: Boolean, reduced: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val soft = LocalLook.current.soft
     val look = LocalLook.current
-    val glyph = if (soft) MaterialTheme.colorScheme.onPrimary else if (look.hum) look.background else Ink
+    val accent = LocalAccent.current
+    val (fill, glyph) = when {
+        look.hum -> accent.accent to accent.onAccent
+        look.soft -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+        else -> look.stageText to Ink
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed && !reduced) .92f else 1f, if (reduced) snap<Float>() else PressSpring, label = "play press")
     Box(
-        Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(if (soft) CircleShape else ButtonShape).background(if (soft) MaterialTheme.colorScheme.primary else if (look.hum) look.text else look.stageText)
+        Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(if (look.soft) CircleShape else ButtonShape).background(fill)
             .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick)
             .semantics { contentDescription = if (playing) "Pause" else "Play" },
         contentAlignment = Alignment.Center,

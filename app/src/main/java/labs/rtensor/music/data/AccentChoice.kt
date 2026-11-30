@@ -8,6 +8,10 @@ package labs.rtensor.music.data
  */
 enum class AccentChoice(val wire: String, val label: String) {
     SIGNAL("signal", "Berry"),
+    BLUE("blue", "Blue"),
+    MINT("mint", "Mint"),
+    AMBER("amber", "Amber"),
+    ACID_GREEN("acid", "Acid Green"),
     COBALT("cobalt", "Cobalt"),
     MOSS("moss", "Moss"),
     OXBLOOD("oxblood", "Oxblood"),

@@ -95,11 +95,20 @@ internal fun onAccentFor(accent: Color): Color = if (contrastRatio(accent, Ink) 
 /** The colour a fixed choice paints. Ink has no hue: it is ink on paper and paper on ink. */
 internal fun fixedAccent(choice: AccentChoice, dark: Boolean): Color? = when (choice) {
     AccentChoice.SIGNAL -> SignalAccent
+    AccentChoice.BLUE -> if (dark) Color(0xFF7EB9FF) else Color(0xFF164EBC)
+    AccentChoice.MINT -> if (dark) Color(0xFF77E3B8) else Color(0xFF086746)
+    AccentChoice.AMBER -> if (dark) Color(0xFFFFBD69) else Color(0xFF913F00)
+    AccentChoice.ACID_GREEN -> if (dark) Color(0xFFBCF600) else Color(0xFF466000)
     AccentChoice.COBALT -> Cobalt
     AccentChoice.MOSS -> Moss
     AccentChoice.OXBLOOD -> Oxblood
     AccentChoice.INK -> if (dark) Paper else Ink
     AccentChoice.COVER -> null
+}
+
+internal fun humAccent(choice: AccentChoice, dark: Boolean, cover: Color? = null): Color {
+    val berry = if (dark) Color(0xFFFFA6C2) else Color(0xFFA32651)
+    return if (choice == AccentChoice.SIGNAL) berry else fixedAccent(choice, dark) ?: cover?.takeIf { it.isSpecified } ?: berry
 }
 
 internal fun accentColours(choice: AccentChoice, dark: Boolean, cover: Color?): AccentColours {
