@@ -222,15 +222,48 @@ function nav(id, label, icon) {
     ${I[icon] || ""}<span class="t ell">${esc(label)}</span></button>`;
 }
 
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const easeOut = "cubic-bezier(0.2, 0.7, 0.2, 1)";
+
+// The current item's highlight slides from the item it left instead of jumping.
+function slideNavHighlight(fromTop) {
+  const current = document.querySelector('.side .nav[aria-current="page"]');
+  if (!current || fromTop === undefined || reduceMotion.matches) return;
+  const shift = fromTop - current.getBoundingClientRect().top;
+  if (Math.abs(shift) < 1) return;
+  current.style.setProperty("--from", shift + "px");
+  current.classList.remove("slide");
+  void current.offsetWidth;
+  current.classList.add("slide");
+  current.style.setProperty("--from", "0px");
+}
+
+// Queue rows that arrive fade in; rows that move (a song removed or played) slide to their new place.
+function animateRows(container, render) {
+  const key = row => row.querySelector(".two")?.textContent.trim() || row.textContent.trim();
+  const shown = container.dataset.shown === "1" && !reduceMotion.matches;
+  const before = new Map(shown ? [...container.querySelectorAll(".row")].map(row => [key(row), row.getBoundingClientRect().top]) : []);
+  render();
+  if (!shown) return;
+  for (const row of container.querySelectorAll(".row")) {
+    const top = before.get(key(row));
+    const shift = top === undefined ? null : top - row.getBoundingClientRect().top;
+    if (shift === null) row.animate([{opacity: 0, transform: "translateY(-6px)"}, {opacity: 1, transform: "none"}], {duration: 240, easing: easeOut});
+    else if (Math.abs(shift) > 1) row.animate([{transform: `translateY(${shift}px)`}, {transform: "none"}], {duration: 240, easing: easeOut});
+  }
+}
+
 function sidebar() {
+  const fromTop = document.querySelector('.side .nav[aria-current="page"]')?.getBoundingClientRect().top;
   const navItem = id => nav(id, labels[id], icons[id]);
   $("navs").innerHTML = navItem("home") + '<div class="grp">Explore</div>' + navItem("discover") + navItem("recent")
     + (onlineSource() === "local" ? "" : navItem("onlineLibrary"))
     + '<div class="grp">Library</div>' + ["saved", "albums", "artists", "songs"].map(navItem).join("")
     + `<button class="nav" data-do="import">${I.plus}Import Audio</button>`
     + '<div class="grp">Playlists</div>' + (playlistNav() ?? (playlists.map(p => nav("playlist:" + p.id, p.name, "note")).join("")
-    + `<button class="nav" data-do="newPlaylist">${I.plus}New Playlist</button>`))
-    + `<div class="settings-nav">${navItem("settings")}</div>`;
+    + `<button class="nav" data-do="newPlaylist">${I.plus}New Playlist</button>`));
+  $("settingsNav").innerHTML = navItem("settings");
+  slideNavHighlight(fromTop);
   const source = onlineSource();
   document.querySelector(".prov").innerHTML = `<p class="lbl">Music from</p>
     <div class="seg" role="group" aria-label="Recommendation source">${[["youtube", "YouTube"], ["spotify", "Spotify"], ["local", "Mac"]]
@@ -319,11 +352,19 @@ function queuePanel(open = isQueueOpen()) {
   $("win").classList.toggle("q-open", open);
   $("bQ").setAttribute("aria-pressed", open);
   $("queue").inert = !open;
-  if (!open) return;
-  if (onlineNow) {
-    renderOnlineQueue();
+  if (!open) {
+    $("qs").dataset.shown = "";
     return;
   }
+  animateRows($("qs"), () => onlineNow ? renderOnlineQueue() : localQueue());
+  $("qs").dataset.shown = "1";
+  if (queueFocusIndex !== null) {
+    $("qs").querySelector(`[data-do="playQueued"][data-index="${queueFocusIndex}"]`)?.focus();
+    queueFocusIndex = null;
+  }
+}
+
+function localQueue() {
   const track = tracks.get(state.currentID);
   $("qs").innerHTML = (track ? `<div class="ql">Now Playing</div>
     <div class="row is-on"><div class="main">${albumArt(albumFor(track), "cov")}
@@ -332,10 +373,6 @@ function queuePanel(open = isQueueOpen()) {
     + `<div class="ql">Up Next${state.queue.length ? '<button data-do="clear">Clear</button>' : ""}</div>`
     + (state.queue.length ? state.queue.map((id, i) => tracks.has(id) ? trackRow(tracks.get(id), i, {queue: true}) : "").join("")
       : blank("No songs in the queue."));
-  if (queueFocusIndex !== null) {
-    $("qs").querySelector(`[data-do="playQueued"][data-index="${queueFocusIndex}"]`)?.focus();
-    queueFocusIndex = null;
-  }
 }
 
 function setQueueOpen(open) {

@@ -31,7 +31,7 @@ button:disabled { opacity: .45; cursor: default; }
 .now > button { min-width: 0; }
 .now #nArt { display: grid; }
 .local-source { cursor: default; }
-.settings-nav { margin-top: auto; flex-shrink: 0; padding-top: 16px; }
+.settings-nav { flex: none; padding-top: 8px; }
 .empty .btn { margin-top: 12px; }
 .empty-home {
   min-height: 270px;
@@ -39,7 +39,7 @@ button:disabled { opacity: .45; cursor: default; }
   align-items: flex-end;
   padding: 28px;
   border-radius: 10px;
-  background: radial-gradient(ellipse at 85% 0%, var(--accent-glow), transparent 66%), var(--panel);
+  background: var(--panel);
   border: 1px solid var(--line);
 }
 .empty-home h2 { margin-bottom: 6px; font-size: 25px; }
@@ -187,8 +187,23 @@ dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; 
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pc-ink) 12%, transparent);
 }
 .palette-chips i:last-child { flex: .7; border-radius: 50%; height: 22px; max-width: 22px; }
-.palette-card b { font-size: 13px; font-weight: 700; }
+.palette-card b { font-size: 13px; font-weight: 600; }
 .palette-card small { font-size: 11.5px; color: var(--pc-muted); line-height: 1.35; }
 /* The Palette accent swatch shows the palette's own accent, whatever accent is chosen. */
 .swatch-btn[data-accent="auto"] i { background: var(--pal-night); }
 .win[data-theme="light"] .swatch-btn[data-accent="auto"] i { background: var(--pal-day); }
+
+.browse-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.browse-link {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 12px;
+  border-radius: 10px; background: var(--raise); border: 1px solid var(--line);
+  color: var(--ink); font-size: 13px; font-weight: 500; transition: background 0.14s, transform 0.1s;
+}
+.browse-link:hover { background: var(--raise2); }
+.browse-link:active, .seg button:active { transform: scale(0.97); }
+.browse-link svg { width: 16px; height: 16px; color: var(--ink2); flex: none; }
+
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.3s; animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

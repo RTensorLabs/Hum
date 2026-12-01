@@ -96,9 +96,12 @@ function palettePreset() {
 function applyAppearance() {
   const theme = Object.hasOwn(appearanceThemes, settings.theme) ? settings.theme : "dark";
   const win = $("win");
-  win.dataset.theme = theme === "system" ? (systemLight.matches ? "light" : "dark") : theme;
-  win.dataset.accent = accentPreset();
-  win.dataset.palette = palettePreset();
+  const next = {theme: theme === "system" ? (systemLight.matches ? "light" : "dark") : theme, accent: accentPreset(), palette: palettePreset()};
+  const apply = () => Object.assign(win.dataset, next);
+  // Colours cross-fade when the look changes, instead of snapping. The first paint and Reduce Motion skip it.
+  const changed = win.dataset.theme && Object.keys(next).some(k => win.dataset[k] !== next[k]);
+  if (changed && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
+  else apply();
   post("appearance", {theme});
 }
 
@@ -262,7 +265,7 @@ function onlineEntry(provider, item) {
   const key = provider + ":" + item.id;
   onlineItems.set(key, {...item, provider});
   const image = providerArtwork(item.artwork);
-  return {key, item: onlineItems.get(key), subtitle: item.artist || item.subtitle || item.kind || "",
+  return {key, item: onlineItems.get(key), subtitle: item.artist || item.subtitle || (item.kind === "browse" ? "" : item.kind) || "",
     art: image ? `<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : I.note};
 }
 
@@ -290,9 +293,18 @@ function providerRows(provider, items) {
   return `<div class="list compact provider-list">${items.map(item => onlineEntry(provider, item)).filter(Boolean).map(onlineRow).join("")}</div>`;
 }
 
+// Catalogue links with no artwork (New releases, Charts, Moods) read as a row of labelled buttons, not empty covers.
+function browseIcon(name) {
+  return /new|release/i.test(name) ? I.disc : /chart|top/i.test(name) ? I.queue
+    : /podcast|radio/i.test(name) ? I.radio : I.compass;
+}
+
 // Song rows read best as a Quick picks grid; albums, playlists and artists as a shelf of covers.
 function providerShelf(provider, items) {
   const entries = items.map(item => onlineEntry(provider, item)).filter(Boolean);
+  if (entries.length && entries.every(entry => entry.item.kind === "browse" && !providerArtwork(entry.item.artwork)))
+    return `<div class="browse-links provider-list">${entries.map(({key, item}) => `<button class="browse-link" data-do="openOnlineItem"
+      data-id="${esc(key)}">${browseIcon(item.title)}<span>${esc(item.title)}</span></button>`).join("")}</div>`;
   const songs = entries.filter(entry => playable(entry.item)).length;
   return songs * 2 >= entries.length
     ? `<div class="panel-grid"><div class="cols provider-list">${entries.map(onlineRow).join("")}</div></div>`
@@ -400,7 +412,8 @@ function onlinePage(which, label) {
   const create = source === "youtube" && which === "library" && entry?.result
     ? button("newYouTubePlaylist", "New Playlist", "plus") : "";
   const status = accounts.get(source);
-  const subtitle = providerNames[source] + (status?.startsWith("Connected") ? " · " + status : "");
+  // The sidebar already names the source; only say something here when the account needs attention.
+  const subtitle = status && !status.startsWith("Connected") ? status : "";
   return title(label, subtitle) + (create ? `<div class="btns">${create}</div>` : "") + contents;
 }
 
