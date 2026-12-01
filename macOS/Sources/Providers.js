@@ -93,10 +93,17 @@ function palettePreset() {
   return Object.hasOwn(palettes, settings.palette) ? settings.palette : "classic";
 }
 
+// The mode on screen. Read this, not the window's data-theme: during a theme cross-fade that attribute
+// changes a frame later than the settings, and pages drawn in between would show the old mode.
+function shownTheme() {
+  const theme = Object.hasOwn(appearanceThemes, settings.theme) ? settings.theme : "dark";
+  return theme === "system" ? (systemLight.matches ? "light" : "dark") : theme;
+}
+
 function applyAppearance() {
   const theme = Object.hasOwn(appearanceThemes, settings.theme) ? settings.theme : "dark";
   const win = $("win");
-  const next = {theme: theme === "system" ? (systemLight.matches ? "light" : "dark") : theme, accent: accentPreset(), palette: palettePreset()};
+  const next = {theme: shownTheme(), accent: accentPreset(), palette: palettePreset()};
   const apply = () => Object.assign(win.dataset, next);
   // Colours cross-fade when the look changes, instead of snapping. The first paint and Reduce Motion skip it.
   const changed = win.dataset.theme && Object.keys(next).some(k => win.dataset[k] !== next[k]);
@@ -106,7 +113,9 @@ function applyAppearance() {
 }
 
 systemLight.addEventListener("change", () => {
-  if (settings.theme === "system") $("win").dataset.theme = systemLight.matches ? "light" : "dark";
+  if (settings.theme !== "system") return;
+  applyAppearance();
+  if (view === "settings") renderPage();
 });
 
 function providerRequest(provider, method, args = {}, action = "provider") {
@@ -231,7 +240,7 @@ function settingsPage() {
     appearance: () => row("Mode", "System follows your Mac’s appearance.", pills("theme", appearanceThemes))
       + row("Palette", esc(palettes[palettePreset()].name + " · " + palettes[palettePreset()].mood))
       + `<div class="palette-grid" role="group" aria-label="Palette">${Object.entries(palettes).map(([id, palette]) => {
-        const mode = $("win").dataset.theme === "light" ? palette.light : palette.dark;
+        const mode = shownTheme() === "light" ? palette.light : palette.dark;
         const chips = ["canvas", "raise2", "ink", "accent"].map(token => `<i style="background:${mode[token]}"></i>`).join("");
         return `<button class="palette-card" data-do="setAppearance" data-k="palette" data-v="${id}" aria-pressed="${palettePreset() === id}"
           style="--pc-bg:${mode.frame};--pc-ink:${mode.ink};--pc-muted:${mode.muted};--pc-accent:${mode.accent}">
