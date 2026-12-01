@@ -355,7 +355,34 @@ function playbackTimeline() {
   return {duration: tracks.get(state.currentID)?.duration || 0, position: state.position, playing: state.playing, seekAction: "seek"};
 }
 
+// Mirror the player bar into macOS Now Playing so media keys and Control Center reach Hum.
+let nowPlayingSent = null;
+function publishNowPlaying() {
+  const {duration, position, playing} = playbackTimeline();
+  if (!onlineNow && !tracks.get(state.currentID)) {
+    if (nowPlayingSent) { nowPlayingSent = null; post("nowPlaying"); }
+    return;
+  }
+  const info = {
+    title: $("nTitle").textContent, artist: $("nArtist").textContent,
+    duration: Number.isFinite(duration) ? duration : 0, position: Number.isFinite(position) ? position : 0,
+    playing: !!playing
+  };
+  const artwork = $("nArt").querySelector("img")?.getAttribute("src") || "";
+  const key = [info.title, info.artist, Math.round(info.duration), info.playing, artwork.length].join("\u0001");
+  const at = performance.now();
+  const last = nowPlayingSent;
+  if (last && last.key === key) {
+    const expected = last.position + (last.playing ? (at - last.at) / 1000 : 0);
+    if (Math.abs(expected - info.position) < 1.5) return;
+  }
+  const sendArtwork = !last || last.artwork !== artwork;
+  nowPlayingSent = {key, position: info.position, playing: info.playing, at, artwork};
+  post("nowPlaying", {...info, ...(sendArtwork ? {artwork} : {})});
+}
+
 function drawWave() {
+  publishNowPlaying();
   const {duration, position, playing} = playbackTimeline();
   const draw = (wave, done, rest, dot) => {
     const width = wave.clientWidth;
@@ -474,6 +501,18 @@ function rebuildCatalogue() {
 
 window.humUI = {
   fullScreen({on}) { $("win").classList.toggle("full-screen", !!on); },
+  remote({command, position}) {
+    const {playing, duration, seekAction} = playbackTimeline();
+    if (command === "toggle" || (command === "play" && !playing) || (command === "pause" && playing)) {
+      if (!$("pp").disabled) actions.toggle();
+    } else if (command === "next") {
+      if (!document.querySelector(".next").disabled) actions.next();
+    } else if (command === "previous") {
+      if (!document.querySelector(".prev").disabled) actions.prev();
+    } else if (command === "seek" && duration && Number.isFinite(position)) {
+      post(seekAction, {value: Math.max(0, Math.min(duration, position))});
+    }
+  },
   update(snapshot) {
     const refresh = state.currentID !== snapshot.currentID || state.playing !== snapshot.playing
       || state.error !== snapshot.error || !!snapshot.tracks;

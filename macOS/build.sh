@@ -60,6 +60,6 @@ fi
 xcrun swiftc -swift-version 5 -O -target "$arch-apple-macosx14.0" \
     ${dsp_flags[@]+"${dsp_flags[@]}"} Sources/HumApp.swift Sources/LocalPlayer.swift Sources/StereoDownmix.swift \
     Sources/OriginalDownmix.swift Sources/SurroundPlayback.swift Sources/ProviderRuntime.swift Sources/OnlinePlayer.swift \
-    Sources/AudioCache.swift Sources/AppleMusicPlayer.swift Sources/LyricTranslation.swift -o "$app/Contents/MacOS/Hum"
+    Sources/AudioCache.swift Sources/AppleMusicPlayer.swift Sources/LyricTranslation.swift Sources/NowPlaying.swift -o "$app/Contents/MacOS/Hum"
 codesign --force --sign - "$app"
 printf '%s\n' "$app"

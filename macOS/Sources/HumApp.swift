@@ -8,6 +8,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     private let providers = ProviderRuntime()
     private lazy var online = OnlinePlayer(providers: providers)
     private let appleMusic = AppleMusicPlayer()
+    private let nowPlaying = NowPlaying()
     private var window: NSWindow!
     private var webView: WKWebView!
     private var pageURL: URL!
@@ -59,6 +60,9 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         appleMusic.didChange = { [weak self] in
             guard let self else { return }
             self.send("appleMusicPlayback", self.appleMusic.snapshot())
+        }
+        nowPlaying.command = { [weak self] name, position in
+            self?.send("remote", ["command": name, "position": position as Any? ?? NSNull()])
         }
         appleMusic.didEnd = { [weak self] id in self?.send("appleMusicEnded", ["videoId": id]) }
         clock = Timer.scheduledTimer(timeInterval: 0.25, target: self,
@@ -180,6 +184,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
 
         switch action {
         case "import": importAudio()
+        case "nowPlaying": nowPlaying.update(command)
         case "importFolder": player.importFiles(chooseFolder: true)
         case "appearance":
             let theme = command["theme"] as? String
