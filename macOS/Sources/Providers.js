@@ -159,6 +159,7 @@ window.humUI.appleMusicEnded = ({videoId}) => {
   if (appleMusicPlayback.videoId === videoId) {
     appleMusicPlayback = {...appleMusicPlayback, videoId: null, playing: false};
     playerBar();
+    onlineFinished(videoId, true);
   }
 };
 
@@ -233,6 +234,8 @@ function settingsPage() {
               : "Play song previews from Apple Music.",
           `<div class="seg" role="group"><button data-do="setAudioSource" data-v="appleMusic" aria-pressed="${settings.audioSource === "appleMusic"}">${appleMusicStatus.subscribed ? "Apple Music" : appleMusicStatus.hasLibrary ? "Music Library" : "Previews"}</button>
            <button data-do="setAudioSource" data-v="youtube" aria-pressed="${settings.audioSource !== "appleMusic"}">YouTube</button></div>`) : "")
+      + row("Autoplay", "When the queue ends, keep playing YouTube Music radio for the last song.",
+        `<label class="setting-checkbox"><input type="checkbox" data-setting="autoplay" ${settings.autoplay !== false ? "checked" : ""}> Autoplay similar songs</label>`)
       + row("Surround playback", esc(state.surroundRenderer || "Play a supported surround file to compare listening modes."),
         state.surroundRenderer ? button("surround", "Listening mode", "") : ""),
     accounts: () => appleMusicAccount() + account("youtube") + account("spotify") +
@@ -259,23 +262,77 @@ function settingsPage() {
     <div class="scard">${pages[settingsSection]()}</div>`;
 }
 
+const artworkHosts = ["img.youtube.com", "www.gstatic.com", "i.scdn.co", "image-cdn-ak.spotifycdn.com", "mosaic.scdn.co",
+  "image-cdn-fa.spotifycdn.com"];
+const googleArtwork = /^(?:(?:lh\d|yt\d)\.googleusercontent\.com|yt\d\.ggpht\.com)$/;
+const ytimgArtwork = /^(?:i\d?\.ytimg\.com|img\.youtube\.com)$/;
+
 function providerArtwork(value) {
   try {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password &&
-      ["i.ytimg.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com",
-       "i.scdn.co", "image-cdn-ak.spotifycdn.com", "mosaic.scdn.co", "image-cdn-fa.spotifycdn.com"].includes(url.hostname)
+      (artworkHosts.includes(url.hostname) || googleArtwork.test(url.hostname) || ytimgArtwork.test(url.hostname)
+        // Generated covers such as Replay Mix's collage ("/image/mixart?r=…").
+        || url.hostname === "music.youtube.com" && url.pathname.startsWith("/image/"))
       ? url.href : "";
   } catch { return ""; }
 }
+
+// Like Android's ArtworkUrl: ask the provider for a rendition sized for where the cover is drawn.
+// YouTube often hands over a 60px or 120px thumbnail, which is what made covers look blurry.
+const ytimgSizes = ["default", "mqdefault", "hqdefault", "sddefault", "hq720", "maxresdefault"];
+function artworkUrl(value, px) {
+  const href = providerArtwork(value);
+  if (!href) return "";
+  const target = px <= 120 ? 120 : px <= 240 ? 240 : px <= 544 ? 544 : 1200;
+  const url = new URL(href);
+  if (googleArtwork.test(url.hostname)) {
+    const marker = href.lastIndexOf("=");
+    if (marker < 0) return href + "=w" + target + "-h" + target;
+    const sizing = href.slice(marker + 1);
+    if (!/(?:^|-)[whs]\d+/.test(sizing)) return href;
+    return href.slice(0, marker + 1) + sizing.split("-").map(part => /^[whs]\d+$/.test(part) ? part[0] + target : part).join("-");
+  }
+  if (ytimgArtwork.test(url.hostname)) {
+    const match = url.pathname.match(/^(.*\/)(default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)\.(jpg|webp)$/);
+    if (!match) return href;
+    const wanted = target <= 240 ? "mqdefault" : target <= 544 ? "hqdefault" : "maxresdefault";
+    // Never trade a larger rendition for a smaller one; signed query strings belong to the original file name.
+    if (ytimgSizes.indexOf(match[2]) >= ytimgSizes.indexOf(wanted)) return href;
+    return url.origin + match[1] + wanted + "." + match[3];
+  }
+  return href;
+}
+
+/** A sized cover that falls back to the provider's original URL when the larger rendition doesn't exist. */
+function artImg(value, px, lazy = true) {
+  const original = providerArtwork(value);
+  if (!original) return "";
+  const src = artworkUrl(original, px);
+  return `<img src="${esc(src)}"${src !== original ? ` data-fallback="${esc(original)}"` : ""} alt=""${lazy ? ' loading="lazy"' : ""} decoding="async" referrerpolicy="no-referrer">`;
+}
+
+document.addEventListener("error", event => {
+  const image = event.target;
+  if (!(image instanceof HTMLImageElement) || !image.closest(".album-art, .cov, #nArt, .room-art, .art")) return;
+  if (image.dataset.fallback) {
+    const fallback = image.dataset.fallback;
+    delete image.dataset.fallback;
+    image.src = fallback;
+  } else if (!image.dataset.failed) {
+    image.dataset.failed = "1";
+    image.insertAdjacentHTML("afterend", I.note);
+    image.remove();
+  }
+}, true);
 
 function onlineEntry(provider, item) {
   if (!item || typeof item.id !== "string" || typeof item.title !== "string") return null;
   const key = provider + ":" + item.id;
   onlineItems.set(key, {...item, provider});
-  const image = providerArtwork(item.artwork);
+  const image = artImg(item.artwork, 544);
   return {key, item: onlineItems.get(key), subtitle: item.artist || item.subtitle || (item.kind === "browse" ? "" : item.kind) || "",
-    art: image ? `<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : I.note};
+    art: image || I.note};
 }
 
 function onlineRow(entry) {
@@ -366,6 +423,292 @@ function rememberOnline(item) {
   saveLibrary();
 }
 
+// On-device listening signals, ported from Android's Recommender: what you finish, what you skip, and when.
+// They only rank what YouTube Music suggests; nothing leaves this Mac.
+const playEvents = (preferences.playEvents || []).filter(event => event && /^[A-Za-z0-9_-]{11}$/.test(event.videoId));
+const DAY = 24 * 60 * 60 * 1000;
+const decay = age => Math.exp(-Math.LN2 * Math.max(0, age) / (14 * DAY));
+const artistNames = value => String(value || "").split(/[,&•]/).map(name => name.trim()).filter(Boolean);
+const mainArtist = track => artistNames(track.artist)[0]?.toLowerCase() || track.videoId || track.id;
+
+function recordPlay(selection) {
+  if (!rememberHistory() || !selection?.videoId) return;
+  const playback = selection.useAppleMusic ? appleMusicPlayback : onlinePlayback;
+  const position = playback.position || 0;
+  if (position <= 0) return;
+  const duration = onlineCatalogueDuration() || playback.duration || 0;
+  const {title, artist, artwork} = selection.item;
+  playEvents.unshift({videoId: selection.videoId, title, artist: artist || "", artwork: artwork || "", at: Date.now(),
+    skipped: position < 30 && (!duration || position < duration * 0.5)});
+  playEvents.length = Math.min(playEvents.length, 400);
+  preferences.playEvents = playEvents;
+  saveLibrary();
+}
+
+function trackScores(events, now) {
+  const scores = new Map();
+  for (const event of events) scores.set(event.videoId, (scores.get(event.videoId) || 0) + decay(now - event.at) * (event.skipped ? -0.8 : 1));
+  return scores;
+}
+
+function artistAffinity(events, now) {
+  const scores = new Map();
+  for (const event of events) {
+    const weight = decay(now - event.at) * (event.skipped ? -0.6 : 1);
+    for (const name of artistNames(event.artist)) scores.set(name.toLowerCase(), (scores.get(name.toLowerCase()) || 0) + weight);
+  }
+  return scores;
+}
+
+const songOf = item => ({...item, videoId: videoID(item), id: item.id || "yt:" + item.videoId, kind: item.kind || "song"});
+const dislikedArtist = (track, affinity) => artistNames(track.artist).some(name => (affinity.get(name.toLowerCase()) || 0) < -1.5);
+
+/** Up to `count` seeds by different artists: two favourites, the last song played through, then a rotating pick. */
+function seedTracks(events, saved, count, now, rotation) {
+  const scores = trackScores(events, now);
+  const savedIds = new Set(saved.map(track => track.videoId));
+  const tracks = new Map([...events, ...saved].map(track => [track.videoId, songOf(track)]));
+  const score = track => (scores.get(track.videoId) || 0) + (savedIds.has(track.videoId) ? 0.5 : 0);
+  const artists = new Set();
+  const ranked = [...tracks.values()].filter(track => (scores.get(track.videoId) || 0) > 0 || savedIds.has(track.videoId))
+    .sort((a, b) => score(b) - score(a)).filter(track => !artists.has(mainArtist(track)) && artists.add(mainArtist(track)));
+  if (ranked.length <= count) return ranked;
+  const picked = new Map(ranked.slice(0, 2).map(track => [track.videoId, track]));
+  const used = new Set([...picked.values()].map(mainArtist));
+  const last = events.find(event => !event.skipped && !used.has(mainArtist(event)) && (scores.get(event.videoId) || 0) > 0);
+  if (last) { picked.set(last.videoId, songOf(last)); used.add(mainArtist(last)); }
+  const rest = ranked.slice(2, 14).filter(track => !used.has(mainArtist(track)));
+  for (let i = 0; i < rest.length && picked.size < count; i++) {
+    const track = rest[(i + rotation) % rest.length];
+    if (!used.has(mainArtist(track))) { used.add(mainArtist(track)); picked.set(track.videoId, track); }
+  }
+  return [...picked.values()].slice(0, count);
+}
+
+/** Songs that several favourites lead to, early in their radio, by artists you like, rank highest. */
+function mixPools(pools, events, size, now) {
+  const affinity = artistAffinity(events, now);
+  const scores = trackScores(events, now);
+  const recent = new Set(events.filter(event => now - event.at < 3 * DAY).map(event => event.videoId));
+  const candidates = new Map();
+  for (const pool of pools) pool.forEach((track, index) => {
+    if (!track.videoId || recent.has(track.videoId) || (scores.get(track.videoId) || 0) < 0 || dislikedArtist(track, affinity)) return;
+    const previous = candidates.get(track.videoId);
+    candidates.set(track.videoId, {track, score: (previous?.score || 0) + 1 / (1 + index / 5)});
+  });
+  const ranked = [...candidates.values()].map(({track, score}) => {
+    const known = artistNames(track.artist).map(name => affinity.get(name.toLowerCase())).filter(value => value !== undefined);
+    return {track, score: score + (known.length ? Math.max(-2, Math.min(2, Math.max(...known))) * 0.3 : 0.15)};
+  }).sort((a, b) => b.score - a.score).map(entry => entry.track);
+  const perArtist = new Map();
+  const picked = ranked.filter(track => {
+    const count = perArtist.get(mainArtist(track)) || 0;
+    if (count >= 2) return false;
+    perArtist.set(mainArtist(track), count + 1);
+    return true;
+  }).slice(0, size);
+  // Spread: the same artist doesn't play twice in a row where that can be avoided.
+  const out = [];
+  while (picked.length) {
+    const lastArtist = out.length ? mainArtist(out[out.length - 1]) : null;
+    const index = Math.max(0, picked.findIndex(track => mainArtist(track) !== lastArtist));
+    out.push(picked.splice(index, 1)[0]);
+  }
+  return out;
+}
+
+/** Leave out suggestions you skipped or heard in the last few days. */
+function freshItems(items, now = Date.now()) {
+  const scores = trackScores(playEvents, now);
+  const recent = new Set(playEvents.filter(event => now - event.at < 3 * DAY).map(event => event.videoId));
+  return items.filter(item => { const id = videoID(item); return !id || (!recent.has(id) && !((scores.get(id) || 0) < 0)); });
+}
+
+// Personal rows on Home ("Mixed for you") and Discover ("Because you like …", "Artists like …"), as on Android.
+const personalRows = new Map();
+let mixRotation = 0;
+let historySeeds = null;
+
+async function listenedSeeds(refresh) {
+  if (playEvents.filter(event => !event.skipped).length >= 8) return [];
+  if (!historySeeds || refresh) {
+    historySeeds = providerRequest("youtube", "browse", {id: "FEmusic_history"})
+      .then(result => (result.sections || []).flatMap(row => row.items || []).filter(item => videoID(item)).slice(0, 40).map(songOf))
+      .catch(() => { historySeeds = null; return []; });
+  }
+  return historySeeds;
+}
+
+async function loadPersonal(which, refresh = false) {
+  if (onlineSource() !== "youtube" || !["home", "discover"].includes(which)) return;
+  const previous = personalRows.get(which);
+  if (previous && !refresh && (previous.loading || Date.now() - previous.at < feedTTL)) return;
+  const entry = {loading: true, sections: previous?.sections || []};
+  personalRows.set(which, entry);
+  try {
+    const now = Date.now();
+    const saved = await listenedSeeds(refresh);
+    // Discover takes two of your top six seeds, a different pair on each Refresh.
+    const pool = seedTracks(playEvents, saved, which === "home" ? 4 : 6, now, mixRotation);
+    const seeds = which === "home" ? pool : [0, 1].map(i => pool[(mixRotation * 2 + i) % pool.length]).filter((seed, i, all) => seed && all.indexOf(seed) === i);
+    const sections = [];
+    if (which === "home") {
+      const pools = await Promise.all(seeds.map(seed => providerRequest("youtube", "radio", {videoId: seed.videoId})
+        .then(result => (result.tracks || []).map(songOf), () => [])));
+      const mixed = mixPools(pools, playEvents, 25, now);
+      if (mixed.length) sections.push({title: "Mixed for you", items: mixed});
+    } else {
+      const related = await Promise.all(seeds.map(seed => providerRequest("youtube", "related", {videoId: seed.videoId}).catch(() => null)));
+      related.forEach((result, index) => {
+        const rows = result?.sections || [];
+        const songs = freshItems(rows.flatMap(row => row.items || []).filter(item => videoID(item)));
+        if (songs.length >= 4) sections.push({title: "Because you like " + seeds[index].title, items: songs.slice(0, 20)});
+        if (index === 0) {
+          const artists = rows.flatMap(row => row.items || []).filter(item => item.kind === "artist");
+          const name = artistNames(seeds[0].artist)[0];
+          if (artists.length >= 3 && name) sections.push({title: "Artists like " + name, items: artists.slice(0, 16)});
+        }
+      });
+    }
+    entry.sections = sections;
+  } catch {
+    entry.sections = previous?.sections || [];
+  } finally {
+    entry.loading = false;
+    entry.at = Date.now();
+    if (personalRows.get(which) === entry && onlineSource() === "youtube" && view === which) renderPage();
+  }
+}
+
+/** Personal rows first; the feed then leaves out songs they already show (and, on Home, songs you just heard or skipped). */
+function withPersonalRows(which, result) {
+  const mine = onlineSource() === "youtube" ? personalRows.get(which)?.sections || [] : [];
+  if (!mine.length && which !== "home") return result;
+  const taken = new Set(mine.flatMap(row => row.items.map(item => videoID(item) || item.id)));
+  const sections = (result.sections || []).map(row => {
+    let items = (row.items || []).filter(item => !taken.has(videoID(item) || item.id));
+    if (which === "home") items = freshItems(items);
+    return {...row, items: items.length ? items : row.items};
+  });
+  return {...result, sections: [...mine, ...sections]};
+}
+
+// Autoplay: like Android's RadioQueue, keep the music going with YouTube Music radio for the song playing.
+const autoplay = {tried: new Set(), loading: false, waiting: false};
+
+async function extendWithRadio(force = false) {
+  const done = () => { if (!autoplay.loading) autoplay.waiting = false; };
+  if (settings.autoplay === false || !onlineNow || autoplay.loading || onlineQueue.length >= 200) return done();
+  if (!force && onlineIndex < onlineQueue.length - 2) return done();
+  const seed = onlineNow.videoId || videoID(onlineNow.item);
+  if (!seed || autoplay.tried.has(seed)) return done();
+  autoplay.tried.add(seed);
+  autoplay.loading = true;
+  const queue = onlineQueue;
+  let added = 0;
+  try {
+    const result = await providerRequest("youtube", "radio", {videoId: seed});
+    if (queue !== onlineQueue) return;
+    const now = Date.now();
+    const scores = trackScores(playEvents, now);
+    const affinity = artistAffinity(playEvents, now);
+    const queued = new Set(onlineQueue.map(item => videoID(item) || recordingMatches.get(item.id)).filter(Boolean));
+    for (const track of result.tracks || []) {
+      const id = videoID(track);
+      if (!id || queued.has(id) || (scores.get(id) || 0) < 0 || dislikedArtist(track, affinity) || onlineQueue.length >= 200) continue;
+      queued.add(id);
+      const key = "youtube:" + track.id;
+      onlineItems.set(key, {...track, provider: "youtube"});
+      onlineQueue.push(onlineItems.get(key));
+      added++;
+    }
+  } catch {
+    // Radio is a bonus; the queue simply ends when YouTube can't suggest more.
+  } finally {
+    autoplay.loading = false;
+    const waiting = autoplay.waiting;
+    autoplay.waiting = false;
+    if (added && queue === onlineQueue) {
+      if (waiting) stepOnline(1);
+      else { if (onlineNow?.videoId && !onlineNow.useAppleMusic) prefetchNext(); playerBar(); queuePanel(); }
+    }
+  }
+}
+
+function onlineFinished(videoId, appleMusic) {
+  if (onlineNow?.videoId !== videoId || !!onlineNow.useAppleMusic !== appleMusic) return;
+  if (onlineQueue[onlineIndex + 1]) { stepOnline(1); return; }
+  autoplay.waiting = true;
+  extendWithRadio(true);
+}
+
+// Pull to refresh, as on the phone: at the top of Home or Discover, pull down with two fingers and let go.
+const pull = {distance: 0, last: 0, armed: false, timer: 0};
+const pullThreshold = 110;
+const canPull = () => ["home", "discover"].includes(view) && onlineSource() !== "local";
+
+// The same mark as Android's pull indicator: a round chip holding the Hum spinner (four bars in a wave)
+// that grows and fades in as you pull, and stays while the page reloads.
+const humSpinner = '<span class="hum-spinner" role="progressbar" aria-label="Loading"><i></i><i></i><i></i><i></i></span>';
+
+function pageBusy(which) {
+  const source = onlineSource();
+  return !!(feedPages.get(source + ":" + feedKey(source, which))?.loading || personalRows.get(which)?.loading);
+}
+
+function showPull(fraction, refreshing = false) {
+  let chip = $("pullHint");
+  if (!refreshing && fraction < 0.02) { chip?.remove(); return; }
+  if (!chip) {
+    chip = document.createElement("div");
+    chip.id = "pullHint";
+    chip.innerHTML = humSpinner;
+    $("win").append(chip);
+  }
+  const box = $("page").closest(".scroll").getBoundingClientRect();
+  const pulled = Math.min(1, fraction);
+  chip.style.left = box.left + box.width / 2 + "px";
+  chip.style.top = box.top + 12 + "px";
+  chip.style.opacity = refreshing ? 1 : pulled;
+  chip.style.transform = `translateX(-50%) scale(${refreshing ? 1 : 0.6 + 0.4 * pulled})`;
+}
+
+function pullRefresh() {
+  const which = view;
+  actions.refreshFeed({id: which});
+  showPull(1, true);
+  const started = Date.now();
+  const watch = setInterval(() => {
+    if (pageBusy(which) && view === which && Date.now() - started < 30000) return;
+    clearInterval(watch);
+    showPull(0);
+  }, 250);
+}
+
+document.addEventListener("wheel", event => {
+  const scroller = $("page").closest(".scroll");
+  if (!scroller?.contains(event.target) || !canPull() || event.deltaX && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+  const now = performance.now();
+  // A pull only counts when the gesture starts at the top; a fling that coasts up to the top doesn't refresh.
+  if (now - pull.last > 250) { pull.distance = 0; pull.armed = scroller.scrollTop <= 0; }
+  pull.last = now;
+  if (!pull.armed) return;
+  if (scroller.scrollTop > 0) { pull.armed = false; pull.distance = 0; showPull(0); return; }
+  pull.distance = Math.max(0, pull.distance - event.deltaY);
+  showPull(pull.distance / pullThreshold);
+  clearTimeout(pull.timer);
+  pull.timer = setTimeout(() => {
+    const ready = pull.distance >= pullThreshold;
+    pull.distance = 0;
+    pull.armed = false;
+    if (ready && canPull()) pullRefresh(); else showPull(0);
+  }, 200);
+}, {passive: true});
+
+document.addEventListener("keydown", event => {
+  if (event.metaKey && !event.shiftKey && event.key.toLowerCase() === "r" && canPull()) { event.preventDefault(); pullRefresh(); }
+});
+
 const emptyMessages = {
   albums: "Albums you save will appear here.", artists: "Artists from your library will appear here.",
   songs: "Songs in your library will appear here.", saved: "Songs you like will appear here.",
@@ -410,8 +753,9 @@ function onlinePage(which, label) {
   const empty = emptyMessages[which];
   if (entry?.error) contents = blank(entry.error) + button("reloadOnline", "Retry", "", `data-id="${which}"`);
   if (entry?.result) {
+    const result = ["home", "discover"].includes(which) ? withPersonalRows(which, entry.result) : entry.result;
     contents = source === "spotify" && which === "artists" ? blank("Spotify doesn't share followed artists with Hum yet.")
-      : !entry.result.sections?.length && empty ? blank(empty) : providerSections(source, entry.result);
+      : !result.sections?.length && empty ? blank(empty) : providerSections(source, result);
     if (entry.result.unavailable?.length) contents += blank("Spotify couldn't load: " + entry.result.unavailable.join(", ") + ".")
       + button("reloadOnline", "Refresh Library", "", `data-id="${which}"`);
     if (entry.error) contents += blank(entry.error);
@@ -434,6 +778,7 @@ function loadOnlineView(destination) {
   // History changes with every play, so Recently Played is always refreshed (quietly) on arrival.
   if (which === "recent") { const entry = feedPages.get(source + ":recent"); if (entry) entry.at = 0; }
   loadFeed(feedKey(source, which));
+  loadPersonal(which);
 }
 
 async function loadFeed(which, refresh = false, more = false) {
@@ -610,9 +955,9 @@ function openOnlineMenu(element, key) {
     ["Share", link ? [["onlineOpen", item.provider === "spotify" ? "Open in Spotify" : "Open in YouTube Music", "ext"],
       ["onlineCopy", "Copy link", "link"]] : []]
   ].filter(([, entries]) => entries.length);
-  const image = providerArtwork(item.artwork);
+  const image = artImg(item.artwork, 240, false);
   const pop = $("pop");
-  pop.innerHTML = `<div class="pop-head"><span class="cov album-art">${image ? `<img src="${esc(image)}" alt="" referrerpolicy="no-referrer">` : I.note}</span>
+  pop.innerHTML = `<div class="pop-head"><span class="cov album-art">${image || I.note}</span>
       <div class="ell"><b class="ell">${esc(item.title)}</b><span class="ell">${esc(item.artist || item.subtitle || "")}</span></div></div>`
     + groups.map(([name, entries], i) => (i ? `<div class="pop-sep"></div><div class="pop-grp">${name}</div>` : "")
       + entries.map(([action, label, icon, rating], n) =>
@@ -655,10 +1000,12 @@ function openOnlineItem(key, element) {
     .map(row => onlineItems.get(row.dataset.id)).filter(playable);
   onlineQueue = rows.length ? rows : [item];
   onlineIndex = onlineQueue.indexOf(item);
+  autoplay.tried.clear();
   startOnlineItem(item);
 }
 
 async function startOnlineItem(item) {
+  recordPlay(onlineNow);
   const selection = {item, key: item.provider + ":" + item.id};
   onlineNow = selection;
   onlinePlayback = {videoId: null, duration: 0, loading: true, position: 0};
@@ -696,11 +1043,13 @@ async function startOnlineItem(item) {
       appleMusicPlayback = {videoId: id, duration: 0, loading: true, position: 0, playing: false};
       playerBar();
       post("playAppleMusic", {id, title: item.title, artist: item.artist, durationMs: item.durationMs || 0});
+      extendWithRadio();
       return;
     }
 
     post("playOnline", {id, history: rememberHistory()});
     prefetchNext();
+    extendWithRadio();
   } catch (error) {
     if (onlineNow !== selection) return;
     onlinePlayback = {...onlinePlayback, loading: false, error: error.message};
@@ -716,6 +1065,7 @@ function prefetchNext() {
 }
 
 function resetOnlineSelection() {
+  recordPlay(onlineNow);
   onlineNow = null;
   onlineQueue = [];
   onlineIndex = -1;
@@ -762,8 +1112,8 @@ function renderAppleMusicPlayer() {
   const isLibrary = source === "library";
   const isPreview = source === "preview";
   const item = onlineNow?.item;
-  const image = item ? providerArtwork(item.artwork) : "";
-  $("nArt").innerHTML = image ? `<img src="${esc(image)}" alt="">` : I.note;
+  const image = item ? artImg(item.artwork, 544, false) : "";
+  if ($("nArt").dataset.art !== image) { $("nArt").dataset.art = image; $("nArt").innerHTML = image || I.note; }
   $("nArt").parentElement.disabled = !item;
   $("nTitle").textContent = item?.title || (isLibrary ? "Music Library" : isPreview ? "Preview" : "Apple Music");
   const loadingText = isLibrary ? "Loading from library…" : isPreview ? "Loading preview…" : "Loading from Apple Music…";
@@ -790,8 +1140,8 @@ function renderAppleMusicPlayer() {
 function renderOnlinePlayer() {
   const {item} = onlineNow;
   const {playing, loading, error} = onlinePlayback;
-  const image = providerArtwork(item.artwork);
-  $("nArt").innerHTML = image ? `<img src="${esc(image)}" alt="">` : I.note;
+  const image = artImg(item.artwork, 544, false);
+  if ($("nArt").dataset.art !== image) { $("nArt").dataset.art = image; $("nArt").innerHTML = image || I.note; }
   $("nArt").parentElement.disabled = false;
   $("nTitle").textContent = item.title;
   $("nArtist").textContent = error || (loading ? "Loading audio…" : item.artist || "");
@@ -814,9 +1164,9 @@ function renderOnlinePlayer() {
 
 function renderOnlineQueue() {
   const row = (item, index, current = false) => {
-    const image = providerArtwork(item.artwork);
+    const image = artImg(item.artwork, 240);
     return `<div class="row${current ? " is-on" : ""}"><button class="main" data-do="playOnlineQueued" data-index="${index}">
-      <span class="cov album-art">${image ? `<img src="${esc(image)}" alt="" loading="lazy">` : I.note}</span>
+      <span class="cov album-art">${image || I.note}</span>
       <span class="two"><b class="ell">${esc(item.title)}</b><span class="ell">${esc(item.artist || "")}</span></span>
     </button></div>`;
   };
@@ -843,9 +1193,7 @@ window.humUI.youtubeMetadata = ({videoId, durationMs}) => {
   youtubeDurations.set(videoId, durationMs / 1000);
   if (onlineNow?.videoId === videoId) playerBar();
 };
-window.humUI.onlineEnded = ({videoId}) => {
-  if (onlineNow?.videoId === videoId) stepOnline(1);
-};
+window.humUI.onlineEnded = ({videoId}) => onlineFinished(videoId, false);
 
 function openCollection(item, radio = false) {
   const origin = view === "onlineCollection" ? collection?.origin || "home" : view;
@@ -998,13 +1346,13 @@ let roomKey = null;
 function roomTrack() {
   if (onlineNow) {
     const item = onlineNow.item;
-    const image = providerArtwork(item.artwork);
+    const image = artImg(item.artwork, 1200, false);
     const playback = onlineNow.useAppleMusic ? appleMusicPlayback : onlinePlayback;
     // Match Android's catalogue duration. Use the player clock's duration only
     // when the catalogue didn't report a length and we're playing the full track.
     const duration = onlineCatalogueDuration() || (playback.source === "preview" ? 0 : playback.duration || 0);
     return {key: onlineNow.key + ":" + (onlineNow.videoId || ""), title: item.title, artist: item.artist || "", item,
-      art: image ? `<img src="${esc(image)}" alt="" referrerpolicy="no-referrer">` : I.note,
+      art: image || I.note,
       source: item.provider === "spotify" ? "Spotify pick · audio from YouTube Music" : "YouTube Music",
       playing: playback.playing || playback.loading, videoId: onlineNow.videoId || videoID(item),
       seconds: Math.round(duration)};
@@ -1247,12 +1595,26 @@ Object.assign(actions, {
     recent = [];
     playedOnline.length = 0;
     preferences.playedOnline = playedOnline;
+    playEvents.length = 0;
+    preferences.playEvents = playEvents;
+    personalRows.clear();
     saveLibrary();
     renderPage();
     notify("Listening history cleared.");
   },
   onlineSearch: searchOnline,
   reloadOnline: ({id, more}) => loadFeed(feedKey(onlineSource(), id), true, !!more),
+  refreshFeed: ({id}) => {
+    if (!["home", "discover"].includes(id)) return;
+    mixRotation++;
+    const entry = feedPages.get(onlineSource() + ":" + feedKey(onlineSource(), id));
+    if (entry?.loading || personalRows.get(id)?.loading) return;
+    // Marking the page stale refreshes it in place, keeping the current music on screen until the new picks arrive.
+    if (entry) entry.at = 0;
+    loadFeed(feedKey(onlineSource(), id));
+    loadPersonal(id, true);
+    renderPage();
+  },
   openOnlineItem: ({id}, element) => openOnlineItem(id, element),
   playOnlineQueued: ({index}) => {
     index = +index;
@@ -1315,9 +1677,9 @@ Object.assign(actions, {
 
 document.addEventListener("change", event => {
   const key = event.target.dataset.setting;
-  if (!key || !["source", "theme", "accent", "history"].includes(key)) return;
+  if (!key || !["source", "theme", "accent", "history", "autoplay"].includes(key)) return;
   if (key === "source") { actions.setSource({v: event.target.value}); return; }
-  setSettings({[key]: key === "history" ? event.target.checked : event.target.value});
+  setSettings({[key]: ["history", "autoplay"].includes(key) ? event.target.checked : event.target.value});
 });
 $("q").addEventListener("keydown", event => {
   if (event.key === "Enter" && $("q").value.trim()) {

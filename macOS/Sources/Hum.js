@@ -158,8 +158,11 @@ function searchView() {
   const matches = (...values) => values.some(value => value?.toLocaleLowerCase().includes(query));
   const matchingAlbums = [...albums.values()].filter(a => matches(a.name, a.artist));
   const matchingSongs = state.tracks.filter(t => matches(t.title, t.artist, t.album));
+  // Typing already searches the online catalogue; the button is only for Mac-only mode, where it does not.
+  const typed = $("q").value.trim().slice(0, 400);
+  const offerOnline = onlineSource() === "local" && onlineSearch?.query !== typed;
   return title("Search")
-    + button("onlineSearch", "Search " + providerNames[searchProvider()], "search")
+    + (offerOnline ? `<div class="btns">${button("onlineSearch", "Also search " + providerNames[searchProvider()], "search")}</div>` : "")
     + onlineSearchResults(query)
     + (matchingAlbums.length ? section("Albums", gallery(matchingAlbums)) : "")
     + (matchingSongs.length ? section("Songs", list(matchingSongs.map(t => t.id))) : "")
@@ -485,6 +488,7 @@ function playerBar() {
   const track = tracks.get(state.currentID);
   const artwork = track ? albumFor(track) : null;
   $("nArt").innerHTML = artContents(artwork);
+  delete $("nArt").dataset.art;
   $("nArt").style.setProperty("--hue", artStyle(artwork));
   $("nTitle").textContent = track?.title || "Nothing Playing";
   $("nArtist").textContent = track?.artist || "";

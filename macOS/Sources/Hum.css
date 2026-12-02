@@ -207,3 +207,14 @@ dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition-duration: 0s !important; animation-duration: 0s !important; }
 }
+
+#pullHint { position: fixed; z-index: 40; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--raise2); box-shadow: 0 4px 14px rgb(0 0 0 / .3); pointer-events: none; transition: opacity .15s; }
+.hum-spinner { display: flex; align-items: center; gap: 3px; width: 22px; height: 22px; color: var(--accent); }
+.hum-spinner i { flex: 1; height: 100%; border-radius: 99px; background: currentColor; transform: scaleY(.3);
+  animation: hum-wave .9s ease-in-out infinite; }
+.hum-spinner i:nth-child(2) { animation-delay: -.153s; }
+.hum-spinner i:nth-child(3) { animation-delay: -.306s; }
+.hum-spinner i:nth-child(4) { animation-delay: -.459s; }
+@keyframes hum-wave { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { .hum-spinner i { animation: none; transform: scaleY(.6); } }

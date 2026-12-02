@@ -29,6 +29,7 @@ Object.assign(I, {
   chevR: P('<path d="m9 6 6 6-6 6"/>'),
   check: P('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
   more: P('<circle cx="12" cy="5.5" r="1.65"/><circle cx="12" cy="12" r="1.65"/><circle cx="12" cy="18.5" r="1.65"/>', 1),
+  refresh: P('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>'),
   radio: P('<circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.5 18.5a9.5 9.5 0 0 1 0-13M18.5 5.5a9.5 9.5 0 0 1 0 13"/>'),
   thumbUp: P('<path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zm0 0 4-7a2 2 0 0 1 3 1.7V9h4.6a2 2 0 0 1 2 2.3l-1.2 7a2 2 0 0 1-2 1.7H7"/>'),
   thumbDown: P('<path d="M7 13V4H4a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h3zm0 0 4 7a2 2 0 0 0 3-1.7V15h4.6a2 2 0 0 0 2-2.3l-1.2-7a2 2 0 0 0-2-1.7H7"/>'),
