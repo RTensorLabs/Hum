@@ -187,6 +187,12 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             call(provider, id: id, method: "profile", args: [:])
             return
         }
+        // At launch, or while the saved session is still loading, verify through the restored session.
+        if provider == "youtube", youtubeWindow == nil, youtubeAccount == nil || youtubeRestore != nil {
+            verifyingYouTube.insert(id)
+            call(provider, id: id, method: "verify-session", args: [:])
+            return
+        }
         guard provider == "youtube", let view = youtubeAccount, let session = await captureYouTube(view) else {
             fail(id, "Finish signing in on YouTube Music, then verify the connection here.")
             return

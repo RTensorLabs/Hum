@@ -287,8 +287,9 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
                 appleMusic.seek(value)
             }
         case "checkAppleMusic":
+            let prompt = command["silent"] as? Bool != true
             Task { @MainActor in
-                let (authorized, subscribed, hasLibrary, name) = await appleMusic.checkAuthorization()
+                let (authorized, subscribed, hasLibrary, name) = await appleMusic.checkAuthorization(prompt: prompt)
                 send("appleMusicStatus", [
                     "authorized": authorized,
                     "subscribed": subscribed,

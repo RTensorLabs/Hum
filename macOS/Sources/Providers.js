@@ -1187,12 +1187,25 @@ function editYouTubePlaylist(item = null) {
   dialog.showModal();
 }
 
-async function accountAction(provider, action) {
+// Accounts that were connected when Hum last ran; they are checked again at launch.
+function rememberLinked(provider, linked) {
+  const next = new Set(preferences.linked || []);
+  if (linked) next.add(provider); else next.delete(provider);
+  preferences.linked = [...next];
+  saveLibrary();
+}
+
+async function accountAction(provider, action, atLaunch = false) {
   accounts.set(provider, action === "verifyProvider" ? "Verifying…" : "Disconnecting…");
   if (view === "settings") renderPage();
   try {
     const result = await providerRequest(provider, "", {}, action);
     accounts.set(provider, result.name ? "Connected as " + result.name : "Disconnected");
+    rememberLinked(provider, Boolean(result.name));
+    if (atLaunch) {
+      if (view === "settings") renderPage();
+      return;
+    }
     for (const key of feedPages.keys()) if (key.startsWith(provider + ":")) feedPages.delete(key);
     accountPlaylists.delete(provider);
     // A fresh sign-in makes that account the catalogue for Home, Discover and Online Library.
@@ -1337,3 +1350,8 @@ applyAppearance();
 loadOnlineView(view);
 renderPage();
 playerBar();
+// Sign-ins are kept by the Mac between launches; show them as connected again without a prompt.
+post("checkAppleMusic", {silent: true});
+for (const provider of new Set([...(preferences.linked || []), onlineSource()])) {
+  if (providerNames[provider]) accountAction(provider, "verifyProvider", true);
+}

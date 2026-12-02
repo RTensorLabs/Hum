@@ -133,8 +133,9 @@ final class AppleMusicPlayer {
         isSpatialAudio = channelCount > 2 && currentSong?.audioVariants?.contains(.dolbyAtmos) == true
     }
 
-    func checkAuthorization() async -> (authorized: Bool, subscribed: Bool, hasLibrary: Bool, name: String?) {
-        let status = await MusicAuthorization.request()
+    /// With `prompt` false, only reads the permission already given, so launch never shows a dialog.
+    func checkAuthorization(prompt: Bool = true) async -> (authorized: Bool, subscribed: Bool, hasLibrary: Bool, name: String?) {
+        let status = prompt ? await MusicAuthorization.request() : MusicAuthorization.currentStatus
         authorized = status == .authorized
         guard authorized else {
             return (false, false, false, nil)
