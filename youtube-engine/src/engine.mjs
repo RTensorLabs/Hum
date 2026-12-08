@@ -1,4 +1,4 @@
-import { fetchBrowsePage, fetchBrowseContinuation } from './browse-pages.mjs';
+import { fetchBrowsePage, fetchBrowseContinuation, fetchHomePage } from './browse-pages.mjs';
 import { advanceHomeCursor } from './feed-cursor.mjs';
 import { Innertube, Player, Platform, Log, Constants, ClientType, Utils } from 'youtubei.js/web';
 import { track, playlistResults, sections, safeError, largestArtwork, isMusic, audioVersion } from './mapping.mjs';
@@ -54,7 +54,7 @@ const nativeFetch = async (input, init = {}) => {
   }
   return response;
 };
-let homeFilters = [], activeHomeFilter = null;
+let homeFilters = [], activeHomeFilter = null, homeChips = null;
 let tubePromise, homeFeed, feedRequest = 0, playerPromise, playerScript = '', webConfigPromise, challengePromise, challengeExpires = 0, dataSyncId = '', accountProfilePromise;
 let contentBoundGvs = { YTMUSIC: false, WEB: false };
 // The last path confirmed by native playback, never a speculative/preloaded URL.
@@ -552,10 +552,18 @@ globalThis.musicCall = async (id, method, args) => {
         let page, filters = homeFilters, selected = activeHomeFilter;
         if (args.more && homeFeed?.has_continuation) page = await fetchBrowseContinuation(api, homeFeed);
         else {
-          page = await api.music.getHomeFeed(); filters = page.filters || []; selected = args.filter || null;
-          if (selected) {
-            if (!filters.includes(selected)) throw failure('FEED_FILTER', 'This YouTube Music category is no longer available. Choose All to load the current categories.');
-            page = await page.applyFilter(selected);
+          selected = args.filter || null;
+          try {
+            page = await api.music.getHomeFeed(); filters = page.filters || []; homeChips = null;
+            if (selected) {
+              if (!filters.includes(selected)) throw failure('FEED_FILTER', 'This YouTube Music category is no longer available. Choose All to load the current categories.');
+              page = await page.applyFilter(selected);
+            }
+          } catch (error) {
+            // YouTube.js rejects the whole Home when YouTube adds a shelf it cannot parse yet; read the page directly.
+            if (error?.code === 'FEED_FILTER' || error?.constructor?.name !== 'ParsingError' && !/Expected node|ParsingError/.test(String(error?.message))) throw error;
+            const home = await fetchHomePage(api, selected, selected ? homeChips : null);
+            page = home.page; homeChips = home.chips; filters = home.chips.map(chip => chip.title);
           }
         }
         if (request === feedRequest) { advanceHomeCursor(homeCursors, page, !!args.more); homeFeed = page; homeFilters = filters; activeHomeFilter = selected; }

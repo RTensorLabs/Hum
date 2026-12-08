@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readBrowsePage, fetchBrowsePage, fetchBrowseContinuation } from '../src/browse-pages.mjs';
+import { readBrowsePage, fetchBrowsePage, fetchBrowseContinuation, fetchHomePage } from '../src/browse-pages.mjs';
 import { sections } from '../src/mapping.mjs';
 const watch = id => ({ watchEndpoint: { videoId: id, watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: 'MUSIC_VIDEO_TYPE_ATV' } } } });
 const song = (id, title) => ({ musicTwoRowItemRenderer: { title: { simpleText: title }, navigationEndpoint: watch(id), subtitle: { simpleText: 'Artist' }, thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [] } } } } });
@@ -63,4 +63,19 @@ test('failed page acknowledgements keep the previous cursor available for a retr
   const previous = { page: { continuation_contents: { continuation: 'CURRENT' } } };
   await assert.rejects(fetchBrowseContinuation({ actions: { execute: async () => ({ success: false }) } }, previous), e => e.code === 'FEED_REQUEST');
   assert.equal(previous.page.continuation_contents.continuation, 'CURRENT');
+});
+
+test('Home skips shelf types it cannot read and keeps the category chips', async () => {
+  const chip = (title, params) => ({ chipCloudChipRenderer: { text: { runs: [{ text: title }] }, navigationEndpoint: { browseEndpoint: { browseId: 'FEmusic_home', params } } } });
+  const grid = { musicGridCarouselShelfViewModel: { header: {}, contents: [{ lockupViewModel: {} }] } };
+  const home = { contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { selected: true, content: { sectionListRenderer: {
+    header: { chipCloudRenderer: { chips: [chip('Relax', 'R'), chip('Focus', 'F')] } }, contents: [grid, shelf] } } } }] } } };
+  const calls = [];
+  const api = { actions: { execute: async (path, body) => { calls.push(body); return { success: true, data: home }; } } };
+  const first = await fetchHomePage(api);
+  assert.deepEqual(first.chips.map(c => c.title), ['Relax', 'Focus']);
+  assert.deepEqual(sections(first.page).map(s => s.title), ['Next page']);
+  await fetchHomePage(api, 'Focus', first.chips);
+  assert.equal(calls.at(-1).params, 'F');
+  await assert.rejects(fetchHomePage(api, 'Gone', first.chips), { code: 'FEED_FILTER' });
 });
