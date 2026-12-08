@@ -139,10 +139,8 @@ dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; 
 .room-next-row b { font-size: 13px; font-weight: 600; }
 .room-next-row .two > span { font-size: 12px; color: var(--muted); }
 /* Narrow rooms stack into one centred column, as before. */
-@container listening-room (max-width: 760px) {
-  .room-main { --rw: min(336px, 100cqw - 40px); grid-template-columns: var(--rw); padding-inline: 20px; gap: 0; }
-  .room-info { margin-top: 14px; }
-}
+.room-main.stack { --rw: min(336px, 100cqw - 40px); grid-template-columns: var(--rw); padding-inline: 20px; gap: 0; }
+.room-main.stack .room-info { margin-top: 14px; }
 
 /* Revamp: catalogue shelves and settings */
 .shelf { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }

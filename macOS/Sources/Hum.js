@@ -297,6 +297,7 @@ function renderPage() {
   $("page").classList.toggle("room-page", view === "room");
   $("win").classList.toggle("in-room", view === "room");
   $("page").innerHTML = error + page();
+  setRoomStack();
   $("bLyr").setAttribute("aria-pressed", view === "room");
   sidebar();
   if (keepScroll !== null) $("scroll").scrollTop = keepScroll;
@@ -360,8 +361,40 @@ function go(destination, restore = null) {
   }
 }
 
+// The room stacks the cover above the details when it is narrow. That is decided for the width the page
+// will settle at, not the width mid-way through the queue panel's slide, and the cover and details glide
+// to their new places instead of snapping there half-way through.
+const roomParts = () => [...document.querySelectorAll(".room-main > .room-cover, .room-main > .room-info")];
+function setRoomStack(open = $("win").classList.contains("q-open")) {
+  const main = document.querySelector(".room-main");
+  if (!main) return;
+  const body = $("win").querySelector(".body");
+  const width = body.clientWidth - parseFloat(getComputedStyle(body).gridTemplateColumns) - (open ? 308 : 0);
+  main.classList.toggle("stack", width <= 760);
+}
+function glideRoom(change) {
+  const parts = view === "room" && !reduceMotion.matches ? roomParts() : [];
+  const before = parts.map(part => part.getBoundingClientRect());
+  change();
+  parts.forEach((part, i) => {
+    part.getAnimations().forEach(animation => animation.id === "glide" && animation.cancel());
+    const from = before[i], to = part.getBoundingClientRect();
+    const dx = from.left - to.left, dy = from.top - to.top, scale = from.width / to.width;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(scale - 1) < 0.01) return;
+    // The cover carries the move; the details fade back in as they arrive, so they never smear across it.
+    const cover = part.classList.contains("room-cover");
+    part.animate([
+      {transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px)${cover ? ` scale(${scale})` : ""}`, opacity: cover ? 1 : 0},
+      {transformOrigin: "0 0", transform: "none", opacity: 1},
+    ], {id: "glide", duration: 460, easing: "cubic-bezier(0.2, 0.75, 0.25, 1)"});
+  });
+}
+
 function queuePanel(open = isQueueOpen()) {
-  $("win").classList.toggle("q-open", open);
+  glideRoom(() => {
+    $("win").classList.toggle("q-open", open);
+    setRoomStack(open);
+  });
   $("bQ").setAttribute("aria-pressed", open);
   $("queue").inert = !open;
   if (!open) {
@@ -832,5 +865,6 @@ $("bLyr").innerHTML = I.expand;
 $("bLyr").dataset.act = "room";
 $("bLyr").setAttribute("aria-label", "Listening Room");
 $("bLyr").title = "Listening Room";
+new ResizeObserver(() => setRoomStack()).observe($("win"));
 const waveObserver = new ResizeObserver(drawWave);
 waveObserver.observe($("wave"));
