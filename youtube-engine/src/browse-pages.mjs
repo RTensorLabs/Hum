@@ -69,3 +69,30 @@ export async function fetchBrowseContinuation(api, page) {
   if (!response.success) throw fail('FEED_REQUEST', 'YouTube Music could not load the next page. Your loaded music is kept.');
   return readBrowsePage(response.data, { continuation: true });
 }
+
+/** The category chips above YouTube Music's Home, read from the raw page: title → browse target. */
+export function readHomeChips(data) {
+  const tabs = data?.contents?.singleColumnBrowseResultsRenderer?.tabs || [];
+  const list = tabs.map(node => node.tabRenderer).find(tab => tab?.selected || tabs.length === 1)?.content?.sectionListRenderer;
+  return (list?.header?.chipCloudRenderer?.chips || []).map(chip => chip.chipCloudChipRenderer).filter(Boolean)
+    .map(chip => ({ title: label(chip.text), endpoint: chip.navigationEndpoint?.browseEndpoint }))
+    .filter(chip => chip.title && chip.endpoint?.browseId);
+}
+
+/**
+ * Home read without YouTube.js's HomeFeed, which rejects the whole page when YouTube adds a shelf type it does not
+ * know yet (for example the signed-in "Speed dial" grid). Shelves Music cannot read are skipped, not fatal.
+ */
+export async function fetchHomePage(api, filter = null, chips = null) {
+  let available = chips;
+  if (!available || !filter) {
+    const response = await api.actions.execute('/browse', { client: 'YTMUSIC', browseId: 'FEmusic_home' });
+    if (!response.success) throw fail('FEED_REQUEST', 'YouTube Music could not load Home. Retry or reconnect your account.');
+    available = readHomeChips(response.data);
+    if (!filter) return { page: readBrowsePage(response.data), chips: available };
+  }
+  const chip = available.find(chip => chip.title === filter);
+  if (!chip) throw fail('FEED_FILTER', 'This YouTube Music category is no longer available. Choose All to load the current categories.');
+  const page = await fetchBrowsePage(api, chip.endpoint.browseId, chip.endpoint.params || '');
+  return { page, chips: available };
+}
