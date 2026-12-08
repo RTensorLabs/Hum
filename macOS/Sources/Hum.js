@@ -304,7 +304,6 @@ function renderPage() {
   if (roomWave) {
     waveObserver.observe(roomWave);
     drawWave();
-    syncRoomLyrics();
   }
 }
 
@@ -587,7 +586,6 @@ window.humUI = {
     if (onlinePlayback.videoId) onlinePlayback.position = onlinePosition || 0;
     if (appleMusicPlayback.videoId) appleMusicPlayback.position = appleMusicPosition || 0;
     drawWave();
-    syncRoomLyrics();
   }
 };
 
@@ -835,7 +833,7 @@ $("bQ").innerHTML = I.queue;
 $("bQ").setAttribute("aria-controls", "queue");
 $("queue").setAttribute("aria-label", "Queue");
 $("queue").querySelector(".seg").outerHTML = '<h2>Queue</h2>';
-$("bLyr").innerHTML = I.lyrics;
+$("bLyr").innerHTML = I.expand;
 $("bLyr").dataset.act = "room";
 $("bLyr").setAttribute("aria-label", "Listening Room");
 $("bLyr").title = "Listening Room";

@@ -123,9 +123,8 @@ function providerRequest(provider, method, args = {}, action = "provider") {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       requests.delete(id);
-      reject(new Error(action === "translateLyrics" ? "Translation timed out. Try again."
-        : providerNames[provider] + " did not respond. Retry or check the connection in Settings."));
-    }, action === "translateLyrics" ? 300_000 : 35_000);
+      reject(new Error(providerNames[provider] + " did not respond. Retry or check the connection in Settings."));
+    }, 35_000);
     requests.set(id, {resolve, reject, timeout});
     post(action, {provider, method, args, id});
   });
@@ -956,8 +955,7 @@ function openOnlineMenu(element, key) {
   const rated = video && accounts.get("youtube")?.startsWith("Connected");
   const groups = [
     [null, [["onlinePlayNow", "Play now", "play"], ["onlinePlayNext", "Play next", "next"],
-      ["onlineAppend", "Add to queue", "queue"], ["onlineRadio", "Start radio", "radio"],
-      ...(video ? [["onlineLyrics", "Lyrics", "lyrics"]] : [])]],
+      ["onlineAppend", "Add to queue", "queue"], ["onlineRadio", "Start radio", "radio"]]],
     ["YouTube Music", rated ? [["onlineRate", "Like", "thumbUp", "LIKE"], ["onlineRate", "Dislike", "thumbDown", "DISLIKE"],
       ["onlineRate", "Remove rating", "x", "INDIFFERENT"]] : []],
     ["Share", link ? [["onlineOpen", item.provider === "spotify" ? "Open in Spotify" : "Open in YouTube Music", "ext"],
@@ -1213,142 +1211,6 @@ function openCollection(item, radio = false) {
   loadCollection(request);
 }
 
-async function showLyrics(item) {
-  if (!item) return;
-  $("onlineLyricsTitle").textContent = item.title;
-  $("onlineLyricsText").textContent = "Loading lyrics…";
-  const dialog = $("onlineLyricsDialog");
-  dialog.showModal();
-  const version = crypto.randomUUID();
-  dialog.dataset.request = version;
-  try {
-    const result = await providerRequest("youtube", "lyrics", {videoId: item.videoId || item.id.slice(3)});
-    if (dialog.dataset.request === version) {
-      $("onlineLyricsText").textContent = result.lyrics ? [result.lyrics, result.source].filter(Boolean).join("\n\n") : "YouTube Music has no lyrics for this track.";
-    }
-  } catch (error) {
-    if (dialog.dataset.request === version) $("onlineLyricsText").textContent = error.message;
-  }
-}
-
-// Time-synced lyrics from LRCLIB (lrclib.net), a free library that needs no account. Only title, artist and length are sent.
-const lrcParts = /\s+[-–—]\s+|\s*[|｜•]\s*/;
-const lrcTrailingNoise = /((^|\s+)(official|lyrical|lyrics?|music|video|audio|song|full|hd|4k|visuali[sz]er|edited))+$/i;
-const lrcClearNoise = /\b(official|lyrical|lyrics?|video|audio|hd|4k|visuali[sz]er|edited)\b/i;
-const lrcArtistSplit = /\s*(?:,|&|;|\band\b|\bfeat\b\.?|\bft\b\.?|\bx\b|\bwith\b)\s*/i;
-
-function lrcCleanTitle(title) {
-  return title.replace(/\s*[(\[]\s*(official|lyric|lyrics|lyrical|audio|video|music video|full|hd|4k|visuali[sz]er|remaster(ed)?)[^)\]]*[)\]]/gi, "").trim();
-}
-function lrcNormalize(text) {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-}
-function lrcCoreTitle(title) {
-  return title.replace(/\s*[(\[][^)\]]*[)\]]/g, "").split(" - ")[0].trim() || title;
-}
-function lrcLeadArtist(artist) {
-  return artist.split(/\s*(?:,|&|;|\band\b|\bfeat\b\.?|\bft\b\.?|\bx\b)\s*/i)[0].trim();
-}
-function lrcDropNoise(piece) {
-  const m = piece.match(lrcTrailingNoise);
-  return m && lrcClearNoise.test(m[0]) ? piece.slice(0, m.index).trim() : piece.trim();
-}
-// "ARJN x KDS - KALYANI [ Official Lyrical Video ]" by "MONEY VERSE RECORDS" → [["KALYANI", "ARJN"], ...]
-function lrcTitleCandidates(title, artist) {
-  const pieces = lrcCleanTitle(title).split(lrcParts)
-    .map(piece => lrcDropNoise(piece.replace(/\s*[(\[][^)\]]*[)\]]/g, "").replace(/["“”]/g, ""))).filter(piece => piece.trim());
-  const uploader = lrcNormalize(artist);
-  const artistLike = piece => {
-    const n = lrcNormalize(piece);
-    return /\s(x|&)\s|,/i.test(piece) || (n && uploader && (uploader.includes(n) || n.includes(uploader)));
-  };
-  const ordered = pieces.map((value, index) => ({value, index})).sort((a, b) => artistLike(a.value) - artistLike(b.value));
-  const seen = new Set();
-  return ordered.slice(0, 3).map(({value, index}) => {
-    const beside = pieces.find((piece, j) => j !== index && artistLike(piece)) ?? pieces[index === 0 ? 1 : 0];
-    return [value, lrcLeadArtist(beside ?? artist)];
-  }).filter(([name, by]) => {
-    const key = lrcNormalize(name) + "|" + lrcNormalize(by);
-    return !seen.has(key) && seen.add(key);
-  });
-}
-// A result must be named like one of the song names; then the closest length wins, with the artist checked when it is less sure.
-function lrcPick(results, names, known, seconds) {
-  const wanted = names.map(([name]) => lrcNormalize(name)).filter(Boolean);
-  const named = o => {
-    const n = lrcNormalize(lrcCoreTitle(String(o.trackName || "")));
-    return n && wanted.some(w => w === n || (Math.min(w.length, n.length) >= 4 && (w.startsWith(n) || n.startsWith(w))));
-  };
-  const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const byArtist = o => String(o.artistName || "").split(lrcArtistSplit).map(lrcNormalize).some(name => {
-    const first = name.includes(" ") && name.split(" ")[0].length >= 5 ? name.split(" ")[0] : null;
-    return [name, first].some(it => it && it.length >= 2 && new RegExp(`(^|\\s)${escape(it)}(\\s|$)`).test(known));
-  });
-  const usable = results.filter(o => String(o.syncedLyrics || "").trim() && named(o));
-  if (!seconds) return usable.find(byArtist) || null;
-  const gap = o => Math.abs((o.duration || 0) - seconds);
-  const closest = list => list.reduce((best, o) => !best || gap(o) < gap(best) ? o : best, null);
-  return closest(usable.filter(o => gap(o) <= 4)) || closest(usable.filter(o => gap(o) <= 10 && byArtist(o)));
-}
-// `[01:23.45] words` → [{time: ms, text}] in time order; blank lines and tags dropped.
-function lrcParse(lrc) {
-  const lines = [];
-  for (const raw of String(lrc || "").split(/\r?\n/)) {
-    const stamps = [...raw.matchAll(/\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]/g)];
-    if (!stamps.length) continue;
-    const last = stamps[stamps.length - 1];
-    const text = raw.slice(last.index + last[0].length).trim();
-    if (!text) continue;
-    for (const m of stamps) {
-      const fraction = m[3] || "";
-      const ms = fraction ? Number(fraction.slice(0, 3).padEnd(3, "0")) : 0;
-      lines.push({time: Number(m[1]) * 60000 + Number(m[2]) * 1000 + ms, text});
-    }
-  }
-  return lines.sort((a, b) => a.time - b.time);
-}
-function lrcActiveIndex(lines, positionMs) {
-  let low = 0, high = lines.length - 1, found = -1;
-  while (low <= high) {
-    const mid = (low + high) >> 1;
-    if (lines[mid].time <= positionMs) { found = mid; low = mid + 1; } else high = mid - 1;
-  }
-  return found;
-}
-async function lrcFind({title, artist, seconds}) {
-  const clean = lrcCleanTitle(title);
-  if (!clean) return [];
-  const names = lrcTitleCandidates(title, artist);
-  const known = lrcNormalize(`${artist} ${title}`);
-  let failure = null;
-  const fetchJSON = async (path, params) => {
-    try {
-      const response = await fetch(`https://lrclib.net/api/${path}?${new URLSearchParams(params)}`, {signal: AbortSignal.timeout(12000)});
-      if (response.status >= 500 || response.status === 429) throw new Error(`LRCLIB answered ${response.status}`);
-      return response.ok ? await response.json() : null;
-    } catch (error) {
-      failure = error;
-      return null;
-    }
-  };
-  const search = async params => {
-    const results = await fetchJSON("search", params);
-    return Array.isArray(results) ? lrcParse(lrcPick(results, names, known, seconds)?.syncedLyrics) : [];
-  };
-  const exact = await fetchJSON("get", {track_name: clean, artist_name: artist, ...(seconds ? {duration: seconds} : {})});
-  let found = lrcParse(exact?.syncedLyrics);
-  if (!found.length) found = await search({track_name: clean, artist_name: artist});
-  const queries = [...new Set(names.flatMap(([name, by]) => [`${name} ${by}`.trim(), `${name} ${lrcLeadArtist(artist)}`.trim()]))].slice(0, 4);
-  for (const q of queries) {
-    if (found.length) break;
-    found = await search({q});
-  }
-  if (!found.length && names.length) found = await search({track_name: names[0][0]});
-  if (!found.length && failure) throw failure;
-  return found;
-}
-
-let roomLyrics = {key: null, lines: [], synced: [], note: ""};
 let roomKey = null;
 
 function roomTrack() {
@@ -1374,109 +1236,14 @@ function roomTrack() {
     playing: state.playing, seconds: Math.floor(track.duration || 0)};
 }
 
-async function loadRoomLyrics(now) {
-  const previous = roomLyrics.key === now.key ? roomLyrics : null;
-  if (previous && (!now.seconds || (previous.seconds && Math.abs(now.seconds - previous.seconds) <= 4))) return;
-
-  const plain = previous?.plain ?? (now.videoId
-    ? providerRequest("youtube", "lyrics", {videoId: now.videoId}).catch(error => ({error: error.message}))
-    : Promise.resolve(null));
-  const lyrics = {key: now.key, seconds: now.seconds, lines: previous?.lines ?? [], synced: [], plain, note: "Loading lyrics…"};
-  roomLyrics = lyrics;
-  let lookupFailed = false;
-  const synced = await lrcFind(now).catch(() => { lookupFailed = true; return []; });
-  if (roomLyrics !== lyrics) return;
-  if (synced.length) {
-    lyrics.lines = [];
-    lyrics.synced = synced;
-    lyrics.note = "";
-    if (view === "room") renderPage();
-    return;
-  }
-  const result = await plain;
-  if (roomLyrics !== lyrics) return;
-  const text = result?.lyrics?.trim();
-  if (text) {
-    lyrics.lines = text.split(/\r?\n/).map(line => line.trim());
-    lyrics.note = lookupFailed ? "Couldn’t load synced lyrics." : "No synced lyrics for this recording.";
-  } else {
-    lyrics.note = result?.error || (lookupFailed ? "Couldn’t load synced lyrics." : "No lyrics found for this recording.");
-  }
-  if (view === "room") renderPage();
-}
-
-function syncRoomLyrics() {
-  if (view !== "room" || !roomLyrics.synced.length) return;
-  const scroller = $("page").querySelector(".lyrics-scroll");
-  if (!scroller) return;
-  const index = lrcActiveIndex(roomLyrics.synced, playbackTimeline().position * 1000 + 250);
-  const current = scroller.querySelector(".lyric-line.cur");
-  if (Number(current?.dataset.i ?? -1) === index && scroller.classList.contains("tracking")) return;
-  current?.classList.remove("cur");
-  const line = scroller.querySelector(`.lyric-line[data-i="${index}"]`);
-  line?.classList.add("cur");
-  scroller.scrollTop = line ? line.offsetTop - (scroller.clientHeight - line.offsetHeight) / 2 : 0;
-  scroller.classList.add("tracking");
-}
-
-async function toggleRoomEnglish() {
-  const lyrics = roomLyrics;
-  if (lyrics.translating || lyrics.alreadyEnglish) return;
-  const refresh = () => {
-    if (view !== "room" || roomLyrics !== lyrics) return;
-    renderPage();
-  };
-  if (lyrics.english) {
-    lyrics.showEnglish = !lyrics.showEnglish;
-    refresh();
-    $("roomEnglish")?.focus({preventScroll: true});
-    return;
-  }
-  const original = lyrics.synced.length ? lyrics.synced.map(line => line.text) : lyrics.lines;
-  const uniqueLines = [...new Set(original.filter(Boolean))];
-  if (!uniqueLines.length) return;
-  lyrics.translating = true;
-  lyrics.translationStatus = "Translating lyrics…";
-  refresh();
-  try {
-    const result = await providerRequest("translation", "", {lines: uniqueLines}, "translateLyrics");
-    lyrics.alreadyEnglish = result.alreadyEnglish === true;
-    if (lyrics.alreadyEnglish) {
-      lyrics.translationStatus = "These lyrics are already in English.";
-    } else {
-      const translations = new Map(uniqueLines.map((line, i) => [line, result.lines[i]]));
-      lyrics.english = original.map(line => translations.get(line));
-      lyrics.showEnglish = true;
-      lyrics.translationStatus = "";
-    }
-  } catch (error) {
-    lyrics.translationStatus = error.message;
-  } finally {
-    lyrics.translating = false;
-    refresh();
-  }
-}
-
 function roomPage() {
   const now = roomTrack();
   roomKey = now?.key || null;
   if (!now) return title("Listening Room") + blank("Play a song to open the Listening Room.");
-  loadRoomLyrics(now);
   const saveButton = now.track ? `<button class="heart" data-do="save" data-id="${esc(now.track.id)}" aria-pressed="${saved.has(now.track.id)}"
       aria-label="Save song">${saved.has(now.track.id) ? I.heartF : I.heart}</button>` : "";
   const moreButton = now.item && playable(now.item) ? `<button class="ib" data-do="onlineMenu" data-id="${esc(onlineNow.key)}" aria-label="More options" aria-haspopup="menu">${I.more}</button>`
     : now.track ? `<button class="ib" data-do="trackMenu" data-id="${esc(now.track.id)}" aria-label="More options" aria-haspopup="menu">${I.more}</button>` : "";
-  const translation = index => {
-    const english = roomLyrics.showEnglish && roomLyrics.english?.[index];
-    return english ? `<span class="lyric-english" lang="en">${esc(english)}</span>` : "";
-  };
-  const lyrics = roomLyrics.synced.length
-    ? roomLyrics.synced.map((line, i) => `<button class="lyric-line" data-do="lyricSeek" data-i="${i}"><span class="lyric-text">${esc(line.text)}${translation(i)}</span></button>`).join("")
-    : roomLyrics.lines.length
-    ? roomLyrics.lines.map((line, i) => line ? `<p class="lyric-line">${esc(line)}${translation(i)}</p>` : '<p class="lyric-gap"></p>').join("")
-    : `<p class="lyrics-note">${esc(roomLyrics.note)}</p>`;
-  const englishButton = (roomLyrics.synced.length || roomLyrics.lines.length) && !roomLyrics.alreadyEnglish
-    ? `<button class="btn" id="roomEnglish" data-do="roomEnglish" aria-pressed="${!!roomLyrics.showEnglish}" ${roomLyrics.translating ? "disabled" : ""}>English</button>` : "";
   return `<div class="room-stage"><div class="room-main">
       <div class="room-left">
         <div class="room-cover album-art" style="--hue:${now.hue ?? 312}">${now.art}</div>
@@ -1497,9 +1264,6 @@ function roomPage() {
           <button class="ib" data-do="room" aria-label="Close Listening Room" title="Close">${I.x}</button>
         </div>
       </div>
-      <div class="lyrics-col"><div class="lyrics-heading"><h2 class="lyrics-hdr">Lyrics</h2>${englishButton}</div>
-        <p class="lyrics-translation-status" role="status"${roomLyrics.translationStatus || roomLyrics.lines.length ? "" : " hidden"}>${esc(roomLyrics.translationStatus || roomLyrics.note)}</p>
-        <div class="lyrics-scroll${roomLyrics.synced.length ? " synced" : ""}">${lyrics}</div></div>
     </div></div>`;
 }
 
@@ -1507,13 +1271,11 @@ function syncRoom() {
   if (view !== "room") return;
   const now = roomTrack();
   if ((now?.key || null) !== roomKey) { renderPage(); return; }
-  if (now) loadRoomLyrics(now);
   const pp = $("roomPP");
   if (pp && now) {
     pp.innerHTML = now.playing ? I.pause : I.play;
     pp.setAttribute("aria-label", now.playing ? "Pause" : "Play");
   }
-  syncRoomLyrics();
 }
 
 function editYouTubePlaylist(item = null) {
@@ -1638,13 +1400,6 @@ Object.assign(actions, {
     const item = onlineItems.get(id);
     if (item) openCollection({...item, title: item.title + " Radio"}, true);
   },
-  onlineLyrics: ({id}) => showLyrics(onlineItems.get(id)),
-  roomEnglish: toggleRoomEnglish,
-  lyricSeek: ({i}) => {
-    const line = roomLyrics.synced[Number(i)];
-    if (!line) return;
-    post(playbackTimeline().seekAction, {value: line.time / 1000});
-  },
   onlineMenu: ({id}, element) => openOnlineMenu(element, id),
   onlinePlayNow: ({id}) => {
     const item = onlineItems.get(id);
@@ -1704,10 +1459,6 @@ $("q").addEventListener("input", () => {
 });
 
 $("win").insertAdjacentHTML("beforeend", `
-  <dialog id="onlineLyricsDialog" aria-labelledby="onlineLyricsTitle">
-    <h2 id="onlineLyricsTitle"></h2><p id="onlineLyricsText" role="status"></p>
-    <form class="btns" method="dialog"><button class="btn">Done</button></form>
-  </dialog>
   <dialog id="onlinePlaylistDialog" aria-labelledby="onlinePlaylistTitle">
     <h2 id="onlinePlaylistTitle"></h2>
     <form id="onlinePlaylistForm">

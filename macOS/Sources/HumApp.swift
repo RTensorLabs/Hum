@@ -194,10 +194,6 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
             guard let name = command["provider"] as? String, let method = command["method"] as? String,
                   let id = command["id"] as? String, UUID(uuidString: id) != nil else { return }
             providers.call(name, id: id, method: method, args: command["args"] as? [String: Any] ?? [:])
-        case "translateLyrics":
-            guard let id = command["id"] as? String, UUID(uuidString: id) != nil,
-                  let args = command["args"] as? [String: Any], let lines = args["lines"] as? [String] else { return }
-            Task { await translateLyrics(lines, id: id) }
         case "connectProvider":
             if let name = command["provider"] as? String { providers.connect(name) }
         case "verifyProvider", "disconnectProvider":
@@ -315,28 +311,6 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
             }
         default: break
         }
-    }
-
-    private func translateLyrics(_ lines: [String], id: String) async {
-        let result: [String: Any]
-        if #available(macOS 15.0, *) {
-            if lines.isEmpty || lines.count > 500 || lines.contains(where: { $0.isEmpty || $0.utf8.count > 1500 }) {
-                result = ["error": ["message": "These lyrics exceed the translation limit."]]
-            } else {
-                do {
-                    if let english = try await LyricTranslation.english(lines, in: window) {
-                        result = ["lines": english]
-                    } else {
-                        result = ["alreadyEnglish": true]
-                    }
-                } catch {
-                    result = ["error": ["message": error.localizedDescription]]
-                }
-            }
-        } else {
-            result = ["error": ["message": "Lyrics translation requires macOS 15 or later."]]
-        }
-        send("providerReply", ["id": id, "result": result])
     }
 
     private func send(_ method: String, _ value: [String: Any]) {

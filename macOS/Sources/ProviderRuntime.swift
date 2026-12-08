@@ -98,7 +98,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         } else {
             guard provider == "youtube",
                   ["verify-session", "home", "search", "search-songs", "search-playlists", "music-library",
-                   "resolve", "confirm-playback", "explore", "browse", "collection", "radio", "lyrics", "related",
+                   "resolve", "confirm-playback", "explore", "browse", "collection", "radio", "related",
                    "playlists", "playlist-tracks", "playlist-create", "playlist-rename", "playlist-delete",
                    "playlist-add", "playlist-remove", "rate-song", "report-playback"].contains(method) else { return }
             if engineReady { youtubeCall(id, method: method, args: args) }
