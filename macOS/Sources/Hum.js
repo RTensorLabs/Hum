@@ -256,6 +256,15 @@ function animateRows(container, render) {
   }
 }
 
+// macOS hides idle scrollbars, so the sidebar fades its edge where more rows are out of view.
+function navFade() {
+  const list = $("navs");
+  list.classList.toggle("more-below", list.scrollTop + list.clientHeight < list.scrollHeight - 2);
+  list.classList.toggle("more-above", list.scrollTop > 2);
+}
+$("navs").addEventListener("scroll", navFade, {passive: true});
+window.addEventListener("resize", navFade);
+
 function sidebar() {
   const fromTop = document.querySelector('.side .nav[aria-current="page"]')?.getBoundingClientRect().top;
   const navItem = id => nav(id, labels[id], icons[id]);
@@ -267,6 +276,7 @@ function sidebar() {
     + `<button class="nav" data-do="newPlaylist">${I.plus}New Playlist</button>`));
   $("settingsNav").innerHTML = navItem("settings");
   slideNavHighlight(fromTop);
+  navFade();
   const source = onlineSource();
   document.querySelector(".prov").innerHTML = `<p class="lbl">Music from</p>
     <div class="seg" role="group" aria-label="Recommendation source">${[["youtube", "YouTube"], ["spotify", "Spotify"], ["local", "Mac"]]

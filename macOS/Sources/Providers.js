@@ -715,20 +715,28 @@ const emptyMessages = {
   recent: "Songs you play will appear here."
 };
 
-// The account's playlists for the sidebar, loaded once per source.
+// The account's playlists for the sidebar. They reload when Hum comes back to the front (at most once a minute),
+// so a playlist made on another device shows up without a relaunch; the old list stays on screen meanwhile.
 const accountPlaylists = new Map();
 
 function loadAccountPlaylists(source, refresh = false) {
-  if (source === "local" || (accountPlaylists.has(source) && !refresh)) return;
-  const entry = {loading: true, items: []};
+  const previous = accountPlaylists.get(source);
+  if (source === "local" || (previous && !refresh) || previous?.loading) return;
+  const entry = {loading: true, items: previous?.items || [], at: Date.now()};
   accountPlaylists.set(source, entry);
   providerRequest(source, "playlists", {}).then(result => {
     entry.items = (result.playlists || result.items || []).map(item => ({...item, kind: "playlist"}));
+    delete entry.error;
   }).catch(error => { entry.error = error.message; }).finally(() => {
     entry.loading = false;
     if (accountPlaylists.get(source) === entry && onlineSource() === source) sidebar();
   });
 }
+
+window.addEventListener("focus", () => {
+  const source = onlineSource(), entry = accountPlaylists.get(source);
+  if (entry && Date.now() - (entry.at || 0) > 60000) loadAccountPlaylists(source, true);
+});
 
 function playlistNav() {
   const source = onlineSource();
@@ -742,7 +750,7 @@ function playlistNav() {
     return `<button class="nav" data-do="openOnlineItem" data-id="${esc(key)}" ${current ? 'aria-current="page"' : ""}>
       ${I.note}<span class="t ell">${esc(item.title)}</span></button>`;
   }).join("");
-  const note = entry?.loading ? '<p class="nav-note">Loading…</p>' : entry?.error && !rows ? '<p class="nav-note">Sign in to see playlists.</p>' : "";
+  const note = entry?.loading && !rows ? '<p class="nav-note">Loading…</p>' : entry?.error && !rows ? '<p class="nav-note">Sign in to see playlists.</p>' : "";
   return rows + note + (source === "youtube" ? `<button class="nav" data-do="newYouTubePlaylist">${I.plus}New Playlist</button>` : "");
 }
 
@@ -1613,6 +1621,7 @@ Object.assign(actions, {
     if (entry) entry.at = 0;
     loadFeed(feedKey(onlineSource(), id));
     loadPersonal(id, true);
+    loadAccountPlaylists(onlineSource(), true);
     renderPage();
   },
   openOnlineItem: ({id}, element) => openOnlineItem(id, element),
