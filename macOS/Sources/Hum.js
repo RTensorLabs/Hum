@@ -372,7 +372,27 @@ function setRoomStack(open = $("win").classList.contains("q-open")) {
   const width = body.clientWidth - parseFloat(getComputedStyle(body).gridTemplateColumns) - (open ? 308 : 0);
   main.classList.toggle("stack", width <= 760);
 }
+// In the room, a queue toggle is one view transition: the page jumps straight to its final layout
+// underneath, and the cover, the details and the panel each move there on the same curve.
+let roomGlide;
 function glideRoom(change) {
+  if (view === "room" && !reduceMotion.matches && document.startViewTransition && roomParts().length) {
+    roomGlide?.skipTransition();
+    const win = $("win");
+    document.documentElement.classList.add("room-glide");
+    const glide = roomGlide = document.startViewTransition(() => {
+      win.classList.add("no-col-anim");
+      change();
+      getComputedStyle(win.querySelector(".body")).gridTemplateColumns;
+      win.classList.remove("no-col-anim");
+    });
+    glide.finished.finally(() => {
+      if (roomGlide !== glide) return;
+      roomGlide = null;
+      document.documentElement.classList.remove("room-glide");
+    });
+    return;
+  }
   const parts = view === "room" && !reduceMotion.matches ? roomParts() : [];
   const before = parts.map(part => part.getBoundingClientRect());
   change();

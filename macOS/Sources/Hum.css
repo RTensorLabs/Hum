@@ -103,6 +103,24 @@ dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; 
 ::view-transition-new(listening-room) { animation: room-in 360ms cubic-bezier(.2, .75, .25, 1) both; }
 @keyframes room-out { to { opacity: 0; transform: translateY(-8px); } }
 @keyframes room-in { from { opacity: 0; transform: translateY(12px); } }
+/* Queue toggles in the room: everything moves on one long, soft curve. */
+.no-col-anim .body { transition: none !important; }
+.room-glide .room-main > .room-cover { view-transition-name: room-cover; }
+.room-glide .room-main > .room-info { view-transition-name: room-info; }
+.room-glide .queue { view-transition-name: room-queue; }
+.room-glide::view-transition-group(*),
+.room-glide::view-transition-old(*),
+.room-glide::view-transition-new(*) { animation-duration: 520ms; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
+::view-transition-old(room-info), ::view-transition-new(room-info) { height: 100%; object-fit: none; object-position: left top; mix-blend-mode: normal; }
+/* The old details leave early and the new ones arrive late, so the text is never doubled. */
+.room-glide::view-transition-old(room-info) { animation: info-out 200ms ease-in both; }
+.room-glide::view-transition-new(room-info) { animation: info-in 360ms 160ms ease-out both; }
+@keyframes info-out { to { opacity: 0; } }
+@keyframes info-in { from { opacity: 0; } }
+::view-transition-new(room-queue):only-child { animation-name: queue-in; }
+::view-transition-old(room-queue):only-child { animation-name: queue-out; }
+@keyframes queue-in { from { transform: translateX(100%); } }
+@keyframes queue-out { to { transform: translateX(100%); } }
 .page.room-page { padding: 0; max-width: none; height: 100%; container: listening-room / inline-size; }
 /* Cover on the left, details, controls and the next songs on the right; both grow with the room. */
 .room-main {
