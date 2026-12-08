@@ -7,6 +7,14 @@ body { background: var(--canvas, #0d070c); }
 #wRest { stroke: var(--line-strong); }
 #wDone { stroke: var(--accent); }
 #wDot { fill: var(--ink); }
+/* Slim seek line: 4pt at rest; hovering, dragging or keyboard focus thickens it and shows the thumb. */
+#wRest, #rRest { stroke: var(--line-strong); }
+#wRest, #wDone, #rRest, #rDone { stroke-width: 4px; stroke-linecap: round; transition: stroke-width .12s; }
+#wDot, #rDot { fill: #fff; transform-box: fill-box; transform-origin: center; transform: scale(0); transition: transform .12s; }
+:is(#wave, #rWave):is(:hover, :active, :focus-visible) path { stroke-width: 6px; }
+:is(#wave, #rWave):is(:hover, :active, :focus-visible) circle { transform: scale(1); }
+:is(.seek[aria-disabled=true] #wave, #rWave[aria-disabled=true]) circle { transform: scale(0); }
+@media (prefers-reduced-motion: reduce) { #wRest, #wDone, #rRest, #rDone, #wDot, #rDot { transition: none; } }
 .prov { display: block; }
 .prov .seg { display: flex; }
 .prov .seg button { flex: 1; }
@@ -96,10 +104,15 @@ dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; 
 @keyframes room-out { to { opacity: 0; transform: translateY(-8px); } }
 @keyframes room-in { from { opacity: 0; transform: translateY(12px); } }
 .page.room-page { padding: 0; max-width: none; height: 100%; container: listening-room / inline-size; }
-/* One column: the room centres its cover, details and controls. */
-.room-main { height: 100%; overflow-y: auto; grid-template-columns: min(100%, 336px); justify-content: center; align-content: center; }
-.room-left > * { max-width: 100%; }
-.room-cover { display: grid; height: auto; aspect-ratio: 1; }
+/* Cover on the left, details, controls and the next songs on the right; both grow with the room. */
+.room-main {
+  --rw: clamp(260px, min(42cqw, 100vh - 250px), 460px);
+  height: 100%; overflow-y: auto; grid-template-columns: var(--rw) minmax(0, 380px);
+  justify-content: center; align-content: center; gap: clamp(28px, 5cqw, 56px);
+}
+.room-info { display: flex; flex-direction: column; min-width: 0; }
+.room-info > * { width: 100%; max-width: 100%; }
+.room-cover { display: grid; width: var(--rw); height: auto; aspect-ratio: 1; }
 .room-cover img { width: 100%; height: 100%; object-fit: cover; }
 .room-badge { font-size: 11.5px; font-weight: 600; min-width: 0; }
 .room-badge-bar .link { margin: 0; font-size: 11px; }
@@ -107,13 +120,28 @@ dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; 
 .room-wave { touch-action: none; }
 .room-wave svg { display: block; }
 .room-wave[aria-disabled=true] { cursor: default; opacity: .5; }
-.room-wave:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.room-wave:focus-visible, #wave:focus-visible { outline: none; }
 .queue .qh h2 { font-size: 13px; flex: 1; }
 @media (prefers-reduced-motion: reduce) {
   #bLyr { transition: none; }
 }
-@container listening-room (max-width: 580px) {
-  .room-main { padding-inline: 20px; }
+.room-info .room-badge-bar { margin-top: 0; }
+.room-info .room-meta h1 { font-size: clamp(24px, 2.6cqw, 34px); }
+.room-next { margin-top: 22px; display: flex; flex-direction: column; gap: 2px; }
+.room-next:empty, #win.q-open .room-next { display: none; }
+.room-cap { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.room-next-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; margin-inline: -8px; border-radius: 10px; text-align: left; color: inherit; min-width: 0; }
+.room-next-row:hover { background: var(--hover-row); }
+.room-next-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.room-next-row .cov { width: 40px; height: 40px; flex: none; border-radius: 7px; overflow: hidden; }
+.room-next-row .cov img { width: 100%; height: 100%; object-fit: cover; }
+.room-next-row .two { display: flex; flex-direction: column; min-width: 0; }
+.room-next-row b { font-size: 13px; font-weight: 600; }
+.room-next-row .two > span { font-size: 12px; color: var(--muted); }
+/* Narrow rooms stack into one centred column, as before. */
+@container listening-room (max-width: 760px) {
+  .room-main { --rw: min(336px, 100cqw - 40px); grid-template-columns: var(--rw); padding-inline: 20px; gap: 0; }
+  .room-info { margin-top: 14px; }
 }
 
 /* Revamp: catalogue shelves and settings */

@@ -564,27 +564,26 @@ input[type="range"]::-webkit-slider-thumb {
   display: grid; grid-template-columns: 336px minmax(0, 1fr); gap: 36px;
   padding: 28px 34px; align-items: center; min-width: 0; overflow: hidden;
 }
-.room-left { display: flex; flex-direction: column; align-items: center; }
 .room-cover {
-  width: 316px; height: 316px; border-radius: 18px; overflow: hidden;
+  border-radius: 18px; overflow: hidden;
   box-shadow: 0 26px 56px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--line-strong);
   position: relative;
 }
 .room-cover svg { width: 100%; height: 100%; }
 .room-badge-bar {
-  display: flex; align-items: center; justify-content: space-between; width: 316px;
+  display: flex; align-items: center; justify-content: space-between;
   margin-top: 14px; padding: 8px 12px; border-radius: 12px;
   background: var(--panel); border: 1px solid var(--line);
 }
-.room-meta { width: 316px; margin-top: 16px; display: flex; align-items: center; gap: 10px; }
+.room-meta { margin-top: 16px; display: flex; align-items: center; gap: 10px; }
 .room-meta h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
 .room-meta p { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
-.room-seek { width: 316px; margin-top: 14px; }
+.room-seek { margin-top: 14px; }
 .room-wave { height: 22px; cursor: pointer; }
 .room-wave svg { width: 100%; height: 22px; overflow: visible; }
 .room-times { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 3px; }
 .room-ctrl {
-  width: 316px; margin-top: 12px;
+  margin-top: 12px;
   display: flex; align-items: center; justify-content: space-between;
 }
 .room-pp {

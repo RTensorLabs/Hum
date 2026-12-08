@@ -432,19 +432,14 @@ function publishNowPlaying() {
 
 function drawWave() {
   publishNowPlaying();
-  const {duration, position, playing} = playbackTimeline();
+  const {duration, position} = playbackTimeline();
   const draw = (wave, done, rest, dot) => {
     const width = wave.clientWidth;
     const x = duration ? Math.max(0, Math.min(1, position / duration)) * width : 0;
-    const amplitude = playing ? 3.6 : 0;
-    let path = "M0 10";
-    for (let i = 2; i < x; i += 2) {
-      const ease = Math.min(1, i / 14, (x - i) / 14);
-      const y = 10 + Math.sin(i / 18 * Math.PI * 2) * amplitude * ease;
-      path += ` L${i} ${y.toFixed(2)}`;
-    }
-    done.setAttribute("d", path + ` L${x} 10`);
-    rest.setAttribute("d", width - x > 8 ? `M${x + 8} 10H${width - 2}` : "");
+    // A slim line: the whole track underneath, the played part in the accent over it.
+    done.setAttribute("d", x > 0 ? `M0 10H${x}` : "");
+    rest.setAttribute("d", `M0 10H${width}`);
+    dot.setAttribute("r", "7");
     dot.setAttribute("cx", x);
     dot.setAttribute("cy", "10");
     wave.setAttribute("aria-valuemax", duration);

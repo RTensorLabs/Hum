@@ -1245,11 +1245,11 @@ function roomPage() {
   const moreButton = now.item && playable(now.item) ? `<button class="ib" data-do="onlineMenu" data-id="${esc(onlineNow.key)}" aria-label="More options" aria-haspopup="menu">${I.more}</button>`
     : now.track ? `<button class="ib" data-do="trackMenu" data-id="${esc(now.track.id)}" aria-label="More options" aria-haspopup="menu">${I.more}</button>` : "";
   return `<div class="room-stage"><div class="room-main">
-      <div class="room-left">
-        <div class="room-cover album-art" style="--hue:${now.hue ?? 312}">${now.art}</div>
+      <div class="room-cover album-art" style="--hue:${now.hue ?? 312}">${now.art}</div>
+      <div class="room-info">
         <div class="room-badge-bar"><span class="room-badge ell">${esc(now.source)}</span>
           ${now.track && state.surroundMode ? '<button class="link" data-do="surround">Switch</button>' : ""}</div>
-        <div class="room-meta"><div class="ell" style="flex:1"><h1 class="ell">${esc(now.title)}</h1>
+        <div class="room-meta"><div class="ell" style="flex:1"><h1 class="ell" title="${esc(now.title)}">${esc(now.title)}</h1>
           <p class="ell">${esc([now.artist, now.album].filter(Boolean).join(" · "))}</p></div>${saveButton}${moreButton}</div>
         <div class="room-seek"><div class="room-wave" id="rWave" role="slider" tabindex="0" aria-label="Song position" aria-valuemin="0">
           <svg aria-hidden="true"><path id="rRest" stroke="var(--line-strong)" stroke-width="3" stroke-linecap="round" fill="none"/>
@@ -1263,14 +1263,30 @@ function roomPage() {
           <button class="ib" data-act="next" aria-label="Next song">${I.next}</button>
           <button class="ib" data-do="room" aria-label="Close Listening Room" title="Close">${I.x}</button>
         </div>
+        <section class="room-next" id="roomNext" aria-label="Up next">${roomNext()}</section>
       </div>
     </div></div>`;
+}
+
+// The next three songs, beside the controls. Each row plays it from the queue, as the Queue panel does;
+// the section hides while that panel is open so the same list never shows twice.
+function roomNext() {
+  const rows = onlineNow
+    ? onlineQueue.slice(onlineIndex + 1, onlineIndex + 4).map((item, i) => ({do: "playOnlineQueued", id: "", index: onlineIndex + 1 + i,
+      title: item.title, artist: item.artist || "", art: `<span class="cov album-art">${artImg(item.artwork, 240) || I.note}</span>`}))
+    : state.queue.slice(0, 3).map((id, index) => tracks.get(id) && {do: "playQueued", id, index,
+      title: tracks.get(id).title, artist: tracks.get(id).artist || "", art: albumArt(albumFor(tracks.get(id)), "cov")}).filter(Boolean);
+  if (!rows.length) return "";
+  return '<h2 class="room-cap">Up next</h2>' + rows.map(row => `<button class="room-next-row" data-do="${row.do}" data-id="${esc(row.id)}" data-index="${row.index}"
+      aria-label="Play ${esc(row.title)}">${row.art}<span class="two"><b class="ell">${esc(row.title)}</b><span class="ell">${esc(row.artist)}</span></span></button>`).join("");
 }
 
 function syncRoom() {
   if (view !== "room") return;
   const now = roomTrack();
   if ((now?.key || null) !== roomKey) { renderPage(); return; }
+  const next = $("roomNext"), upcoming = roomNext();
+  if (next && next.dataset.html !== upcoming) { next.dataset.html = upcoming; next.innerHTML = upcoming; }
   const pp = $("roomPP");
   if (pp && now) {
     pp.innerHTML = now.playing ? I.pause : I.play;
