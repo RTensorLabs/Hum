@@ -20,10 +20,6 @@ navigation pill and top-tab Settings. Android 9+ is the supported baseline.
 
 ### Earlier in 0.4.0
 
-- **Lyrics follow the song** in a window that fills the space under the player on any
-  phone size and keeps the current line on screen (beta 4–5). **Original / English** chips
-  sit with the lyrics and apply to every song. “English” means the same words in English
-  letters (ನಾನು → *nanu*, मैं → *main*), not a translation.
 - **Export downloads** to a folder of your choice, and **import music** from the device:
   one file, many files, a folder, or several folders in turn (Settings → Sources).
 - **Spotify** shows your liked songs and playlists as well as albums.

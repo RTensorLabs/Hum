@@ -133,8 +133,6 @@ import labs.rtensor.music.data.AccentChoice
 import labs.rtensor.music.data.LookChoice
 import labs.rtensor.music.data.ArtworkUrl
 import labs.rtensor.music.data.Track
-import labs.rtensor.music.data.LyricLine
-import labs.rtensor.music.data.SyncedLyricsSource
 import labs.rtensor.music.data.Source
 import labs.rtensor.music.data.FeedEntry
 import labs.rtensor.music.data.FeedSection
@@ -395,9 +393,7 @@ fun MusicApp(
     onGoogleSignIn: () -> Unit = {}, onGoogleSignOut: () -> Unit = {}, onCancelGoogle: () -> Unit = {},
     onCheckUpdates: () -> Unit = {}, onDownloadUpdate: () -> Unit = {}, onInstallUpdate: () -> Unit = {},
     onAutoplay: (Boolean) -> Unit = {}, onTrackHistory: (Boolean) -> Unit = {}, onRemovePlay: (PlayEvent) -> Unit = {}, onRefreshForYou: () -> Unit = {},
-    onRetryRadio: () -> Unit = {}, onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics? = { null },
-    onTranslateLyrics: suspend (String, String) -> labs.rtensor.music.data.TranslatedLyrics? = { _, _ -> null },
-    onSyncedLyrics: suspend (Track) -> List<labs.rtensor.music.data.LyricLine> = { emptyList() },
+    onRetryRadio: () -> Unit = {},
     onProcessing: (Boolean) -> Unit = {},
     playbackPosition: StateFlow<Long>? = null,
     audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>? = null,
@@ -485,7 +481,7 @@ fun MusicApp(
     // The player takes a deep tone from the cover; every other page stays paper/ink.
     val tones = remember(cover) { cover?.let { playerTones(it.deep) } }?.takeIf { page == "now" }
     CompositionLocalProvider(LocalReducedMotion provides reduced, LocalPlayerTones provides tones,
-        LocalHomeFilterSelect provides onHomeFilter, LocalPlaySongs provides ::play, LocalLyricsTranslate provides onTranslateLyrics, LocalSyncedLyrics provides onSyncedLyrics,
+        LocalHomeFilterSelect provides onHomeFilter, LocalPlaySongs provides ::play,
         LocalFeedSectionOpen provides { section ->
             if (page != "feed-section") {
                 expandedFromExplore = page == "explore" && exploreTab != "for-you"
@@ -593,7 +589,7 @@ fun MusicApp(
                                     active = page == "explore" && exploreTab == "for-you" && !showResults, recommendations = homeRecommendations)
                             }
                             "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay)
-                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, onLyrics, audioLevels, metering)
+                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering)
                             "provider-feed", "feed-section" -> {
                                 val exploreSection = target == "feed-section" && expandedFromExplore
                                 val sections = when { expandedFromCollection && target == "feed-section" -> state.collectionSections
@@ -1778,10 +1774,8 @@ private const val SwapMs = 180
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onSeek: (Long) -> Unit,
-    onSave: (Track) -> Unit, onSkipTo: (Int) -> Unit, onProcessing: (Boolean) -> Unit, playbackPosition: StateFlow<Long>?, onRetryRadio: () -> Unit, onLyrics: suspend (Track) -> labs.rtensor.music.data.Lyrics?,
+    onSave: (Track) -> Unit, onSkipTo: (Int) -> Unit, onProcessing: (Boolean) -> Unit, playbackPosition: StateFlow<Long>?, onRetryRadio: () -> Unit,
     audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>?, metering: MeteringClaims) {
-    // Lyrics mode stays on from song to song, so it is kept above the moment between songs when nothing plays.
-    var lyricsOpen by rememberSaveable { mutableStateOf(false) }
     var panelChoice by rememberSaveable { mutableStateOf("") }
     val track = state.loadingTrack ?: state.current
     if (track == null) {
@@ -1828,17 +1822,14 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
         // the poster title, meter and controls with the next song still in view. Classic keeps its
         // smaller 0.3.32 cover; Soft's fills the whole width, as in 0.3.31.
         val gutter = if (look.soft) 24.dp else 20.dp
-        // With the player pinned (Hum), open lyrics turn the player into lyrics mode: the cover becomes a
-        // thumbnail beside the title, the words fill the middle, and the controls sit at the bottom.
         val coverFull = when (look.choice) {
             LookChoice.CLASSIC -> (maxHeight * .31f).coerceIn(150.dp, 250.dp)
             LookChoice.SOFT -> maxWidth - gutter * 2
             LookChoice.ROOM -> minOf(maxWidth - 40.dp, maxHeight * .37f).coerceAtLeast(150.dp)
             LookChoice.HUM -> minOf(maxWidth - 40.dp, maxHeight * .38f).coerceAtLeast(150.dp)
         }
-        val hasLyrics = track.source == labs.rtensor.music.data.Source.YOUTUBE
-        // Hum: which of Lyrics | Up next is open; a song without lyrics shows the queue instead.
-        val panel = if (!look.hum) "" else if (panelChoice == "lyrics" && !hasLyrics) "queue" else panelChoice
+        // Hum: "queue" while Up next is open, "" while the big cover shows.
+        val panel = if (look.hum && panelChoice == "queue") "queue" else ""
         BackHandler(panel != "") { panelChoice = "" }
         // The queue continues right under the controls, so scrolling down shows what plays next.
         // Hum pins the player: only the queue below it scrolls, so the cover and controls never move.
@@ -1853,9 +1844,6 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                     }
                     if (state.developerOptions) ChannelMonitor(state.audioProcessing.report, playing && !loading, track.id, audioLevels) { metering.claim("monitor", it) }
         }
-        val tailLyrics: @Composable ((Boolean) -> Unit) -> Unit = { onOpenChange ->
-                    LyricsPanel(track, onLyrics, reduced, lyricsOpen, onOpenChange, Modifier.padding(top = 16.dp), positions = playbackPosition, onSeek = onSeek)
-        }
         val tailUpNext: @Composable () -> Unit = {
                     Spacer(Modifier.height(30.dp))
                     Row(Modifier.fillMaxWidth().signalRule(bottom = true).padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
@@ -1869,9 +1857,9 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                             style = if (look.soft) TextStyle(fontSize = 12.sp) else MonoSmall, color = scheme.onSurfaceVariant)
                     }
         }
-        val playerTail: @Composable () -> Unit = { tailTop(); tailLyrics { lyricsOpen = it }; tailUpNext() }
-        // Room and Hum's player in two parts (title and meter, then seek line and transport), so Hum's lyrics
-        // mode can put the controls under the words.
+        val playerTail: @Composable () -> Unit = { tailTop(); tailUpNext() }
+        // Room and Hum's player in two parts (title and meter, then seek line and transport), so Hum can
+        // keep the controls at the bottom while Up next is open.
         val posterTop: @Composable () -> Unit = {
                         Spacer(Modifier.height(20.dp))
                         // The title rises into place from below while the old one lifts away: a different
@@ -1994,8 +1982,8 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                 }
             }
             val close = { panelChoice = "" }
-            val open = { panelChoice = if (hasLyrics) "lyrics" else "queue" }
-            // Lyrics or the queue: the cover shrinks to a thumbnail beside the title (it still swipes left and right
+            val open = { panelChoice = "queue" }
+            // Up next: the cover shrinks to a thumbnail beside the title (it still swipes left and right
             // to change song). Swiping down here brings the big cover back.
             val compactHeader: @Composable (Modifier) -> Unit = { cover ->
                 Row(Modifier.fillMaxWidth().then(verticalSwipe(onDown = close)).padding(bottom = 4.dp),
@@ -2010,21 +1998,19 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                     }
                 }
             }
-            // The big cover: swiping up opens the lyrics (or the queue, for songs without lyrics); left and right
+            // The big cover: swiping up opens Up next; left and right
             // still change song.
             val bigHeader: @Composable (Modifier) -> Unit = { cover ->
                 Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         deck(cover.width(coverFull).then(verticalSwipe(onUp = open)).semantics {
-                            customActions = listOfNotNull(
-                                if (hasLyrics) CustomAccessibilityAction("Show lyrics") { panelChoice = "lyrics"; true } else null,
-                                CustomAccessibilityAction("Show queue") { panelChoice = "queue"; true })
+                            customActions = listOf(CustomAccessibilityAction("Show queue") { panelChoice = "queue"; true })
                         })
                     }
                     posterTop()
                 }
             }
-            // Opening Lyrics or Up next, the cover flies up into the thumbnail spot (and back down on closing)
+            // Opening Up next, the cover flies up into the thumbnail spot (and back down on closing)
             // while the titles cross-fade. Reduced motion swaps them at once.
             if (reduced) { if (panel != "") compactHeader(Modifier) else bigHeader(Modifier) }
             else SharedTransitionLayout {
@@ -2036,36 +2022,25 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                     if (compact) compactHeader(cover) else bigHeader(cover)
                 }
             }
-            // The middle: the lyrics, the queue, or (under the big cover) the route and audio notes.
+            // The middle: the queue, or (under the big cover) the route and audio notes.
             // The new middle fades in once the old title has faded out, so the two never overlap mid-flight.
             AnimatedContent(panel, Modifier.weight(1f).fillMaxWidth(), label = "now middle", transitionSpec = {
                 if (reduced) (EnterTransition.None togetherWith ExitTransition.None)
                 else (fadeIn(tween(220, 140)) togetherWith fadeOut(tween(80)))
             }) { panel -> BoxWithConstraints(Modifier.fillMaxSize()) {
                 when (panel) {
-                    "lyrics" -> CompositionLocalProvider(LocalLyricsViewport provides maxHeight) {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
-                            item(key = "lyrics") {
-                                LyricsPanel(track, onLyrics, reduced, true, { if (!it) close() }, Modifier.padding(top = 8.dp),
-                                    positions = playbackPosition, onSeek = onSeek, header = false)
-                            }
-                        }
-                    }
                     "queue" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp)) { queueItems() }
-                    // Under the big cover: the route and audio notes, then the line being sung now (or the next
-                    // song, for songs without synced lyrics), centred in whatever room is left.
+                    // Under the big cover: the route and audio notes, then the next song, centred in whatever room is left.
                     else -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
                         verticalArrangement = Arrangement.SpaceBetween) {
                         Column { tailTop() }
-                        LyricPeek(track, hasLyrics, playbackPosition, upcoming.firstOrNull()?.value, reduced,
-                            onLyrics = { panelChoice = "lyrics" }, onQueue = { panelChoice = "queue" })
+                        NextPeek(upcoming.firstOrNull()?.value) { panelChoice = "queue" }
                         Spacer(Modifier.height(0.dp))
                     }
                 }
             } }
-            // Lyrics | Up next sits just above the seek line, where the thumb already is. Tapping the open side again
-            // closes it.
-            PanelSwitch(panel, hasLyrics, upcoming.size, reduced, if (panel != "") verticalSwipe(onDown = close) else Modifier) {
+            // Up next sits just above the seek line, where the thumb already is. Tapping it again closes it.
+            PanelSwitch(panel, upcoming.size, reduced, if (panel != "") verticalSwipe(onDown = close) else Modifier) {
                 panelChoice = if (panel == it) "" else it
             }
             posterControls()
@@ -2078,55 +2053,13 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     }
 }
 
-/**
- * Under Hum's big cover: a card with the synced line being sung now and the next one dimmed below it. Tapping
- * it opens Lyrics. A song with no synced lines shows the next song instead, which opens Up next.
- */
+/** Under Hum's big cover: a card with the next song. Tapping it opens Up next. */
 @Composable
-private fun LyricPeek(track: Track, hasLyrics: Boolean, positions: StateFlow<Long>?, next: Track?, reduced: Boolean,
-    onLyrics: () -> Unit, onQueue: () -> Unit) {
+private fun NextPeek(next: Track?, onQueue: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val load = LocalSyncedLyrics.current
-    // The view model caches synced lines per song, so this shares the Lyrics panel's fetch.
-    val lines by produceState(emptyList<LyricLine>(), track.id, hasLyrics) {
-        value = emptyList()
-        if (!hasLyrics) return@produceState
-        for (wait in longArrayOf(0, 3_000, 10_000)) {
-            delay(wait)
-            val got = try { load(track) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
-            if (got.isNotEmpty()) { value = got; break }
-        }
-    }
-    val clock = (positions ?: remember { kotlinx.coroutines.flow.MutableStateFlow(0L) }).collectAsState()
-    val active by remember(lines) { derivedStateOf { SyncedLyricsSource.activeIndex(lines, clock.value) } }
     val card = Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(16.dp))
         .background(scheme.onBackground.copy(alpha = .06f))
-    val label: @Composable (String) -> Unit = { text ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(text.uppercase(), style = MonoSmall, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-        }
-    }
-    if (lines.isNotEmpty()) {
-        val line = lines.getOrNull(active)?.text?.takeIf { it.isNotBlank() } ?: "♪"
-        val after = lines.getOrNull(active + 1)?.text?.takeIf { it.isNotBlank() }
-        Column(card.clickable(onClickLabel = "Open lyrics", role = Role.Button, onClick = onLyrics).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            label("Lyrics")
-            AnimatedContent(line to after, label = "lyric peek", transitionSpec = {
-                if (reduced) (EnterTransition.None togetherWith ExitTransition.None)
-                else (fadeIn(tween(220, 60)) + slideInVertically(tween(280, easing = EmphasizedDecelerate)) { it / 3 }) togetherWith
-                    (fadeOut(tween(120)) + slideOutVertically(tween(200)) { -it / 3 })
-            }) { (now, then) ->
-                Column {
-                    Text(now, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = scheme.onBackground,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                    if (then != null) Text(then, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
-                        color = scheme.onBackground.copy(alpha = .42f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-        }
-    } else if (next != null) {
+    if (next != null) {
         Row(card.clickable(onClickLabel = "Open Up next", role = Role.Button, onClick = onQueue).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Artwork(next, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), size = 48.dp)
@@ -2142,15 +2075,14 @@ private fun LyricPeek(track: Track, hasLyrics: Boolean, positions: StateFlow<Lon
 }
 
 /**
- * Hum's Lyrics | Up next switch: two wide segments (48dp tall) just above the seek line, so one thumb reaches it.
- * [panel] is the open side ("lyrics", "queue") or "" when the big cover shows.
+ * Hum's Up next switch: one wide segment (48dp tall) just above the seek line, so one thumb reaches it.
+ * [panel] is "queue" while Up next is open, or "" when the big cover shows.
  */
 @Composable
-private fun PanelSwitch(panel: String, hasLyrics: Boolean, count: Int, reduced: Boolean, modifier: Modifier, onPick: (String) -> Unit) {
+private fun PanelSwitch(panel: String, count: Int, reduced: Boolean, modifier: Modifier, onPick: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(scheme.onBackground.copy(alpha = .08f))
         .padding(3.dp).selectableGroup()) {
-        Segment("Lyrics", panel == "lyrics", hasLyrics, reduced, Modifier.weight(1f)) { onPick("lyrics") }
         Segment(if (count > 0) "Up next · $count" else "Up next", panel == "queue", true, reduced, Modifier.weight(1f)) { onPick("queue") }
     }
 }
