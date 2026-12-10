@@ -16,6 +16,7 @@ final class OnlinePlayer {
     /// Plays reach YouTube Music history (Recently Played) unless the listener turned history off.
     var reportsHistory = true
     private var statusObservation: NSKeyValueObservation?
+    private var loadedObservation: NSKeyValueObservation?
     private var timeObservation: NSKeyValueObservation?
     private var endObservers: [NSObjectProtocol] = []
     private var request: String?
@@ -26,6 +27,10 @@ final class OnlinePlayer {
     private var started = false
     private var soughtBeforeStart = false
     private var error: String?
+    /// Where a song picks up again after its stream drops mid-way, and how often it has recovered.
+    private var resumeAt: Double?
+    private var recoveries = 0
+    private var recovered = false
     private(set) var videoID: String?
     /// AVFoundation reports twice the real length for YouTube's fragmented MP4 audio, so the
     /// true length comes from the file's own header or from YouTube's metadata.
@@ -40,13 +45,14 @@ final class OnlinePlayer {
         }
         cache.didStore = { [weak self] id, url in
             guard let self, self.videoID == id, self.player.currentItem != nil, !self.fromCache,
-                  !self.started, !self.soughtBeforeStart,
+                  !self.started, !self.soughtBeforeStart, self.resumeAt == nil,
                   self.player.timeControlStatus != .playing, self.position == 0 else { return }
             self.startCached(url)
         }
     }
 
     var position: Double {
+        if let resumeAt, !started { return resumeAt }
         let seconds = player.currentTime().seconds
         return seconds.isFinite ? max(0, seconds) : 0
     }
@@ -116,11 +122,12 @@ final class OnlinePlayer {
                 "error": error as Any? ?? NSNull()]
     }
 
-    func play(_ id: String) {
+    func play(_ id: String, from seconds: Double? = nil) {
         guard id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else { return }
         let prepared = prefetched
         stop(notify: false)
         videoID = id
+        if let seconds, seconds > 1 { resumeAt = seconds }
         wantsPlayback = true
         if let local = cache.cached(id) {
             startCached(local)
@@ -173,13 +180,17 @@ final class OnlinePlayer {
         error = nil
         wantsPlayback = false
         rejectedPaths.removeAll()
+        resumeAt = nil
+        recoveries = 0
+        recovered = false
         if notify { didChange?() }
     }
 
     func toggle() {
         guard let id = videoID else { return }
         if error != nil || (player.currentItem == nil && request == nil) {
-            play(id)
+            // A retry carries on from where the song stopped.
+            play(id, from: resumeAt)
         } else if wantsPlayback {
             wantsPlayback = false
             player.pause()
@@ -267,7 +278,16 @@ final class OnlinePlayer {
             Task { @MainActor in
                 guard let self, let item, item === self.player.currentItem else { return }
                 if item.status == .failed { self.retry(item) }
-                else { self.didChange?() }
+                else {
+                    if item.status == .readyToPlay { self.resumeIfNeeded(item) }
+                    self.updatePlaybackStatus()
+                }
+            }
+        }
+        loadedObservation = item.observe(\.loadedTimeRanges, options: [.new]) { [weak self, weak item] _, _ in
+            Task { @MainActor in
+                guard let self, let item, item === self.player.currentItem, !self.started else { return }
+                self.updatePlaybackStatus()
             }
         }
         let center = NotificationCenter.default
@@ -291,19 +311,37 @@ final class OnlinePlayer {
         startBufferDeadline(for: item)
         player.replaceCurrentItem(with: item)
         applyEndTime()
-        if wantsPlayback { player.playImmediately(atRate: 1) }
+        // A recovering song waits to seek back to its place, so it never sounds from 0:00.
+        if wantsPlayback && resumeAt == nil { player.playImmediately(atRate: 1) }
         didChange?()
     }
 
+    private func resumeIfNeeded(_ item: AVPlayerItem) {
+        guard let seconds = resumeAt, item === player.currentItem else { return }
+        soughtBeforeStart = true
+        let at = CMTime(seconds: duration.map { min(seconds, max(0, $0 - 1)) } ?? seconds, preferredTimescale: 600)
+        player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item] _ in
+            Task { @MainActor in
+                guard let self, let item, item === self.player.currentItem else { return }
+                self.resumeAt = nil
+                if self.wantsPlayback { self.player.playImmediately(atRate: 1) }
+                self.didChange?()
+            }
+        }
+    }
+
     private func updatePlaybackStatus() {
-        if player.timeControlStatus == .playing {
+        // playImmediately reports "playing" before any audio arrives, so a song only counts as started
+        // (and its route as working) once the player has real audio loaded.
+        if player.timeControlStatus == .playing, let item = player.currentItem,
+           item.status == .readyToPlay, !item.loadedTimeRanges.isEmpty {
             deadline?.cancel()
             if !started, videoID != nil {
                 started = true
                 if let videoID, let path {
                     _ = providers.youtubeRequest("confirm-playback", args: ["videoId": videoID, "playbackPath": path])
                 }
-                reportHistory(seconds: 0)
+                if !recovered { reportHistory(seconds: 0) }
                 if let id = nextPrefetchID {
                     nextPrefetchID = nil
                     prefetch(id)
@@ -323,6 +361,7 @@ final class OnlinePlayer {
     private func retry(_ item: AVPlayerItem) {
         guard item === player.currentItem, let videoID else { return }
         if !wantsPlayback && item.status != .failed { return }
+        if started { resumeAt = position }
         if fromCache {
             // A cached file that no longer plays is dropped and the song streams again.
             cache.remove(videoID)
@@ -332,11 +371,26 @@ final class OnlinePlayer {
             return
         }
         guard let path else { return }
-        if started || rejectedPaths.count >= 2 {
+        if started {
+            // The stream played, then dropped (an expired link, a lost connection): fetch a fresh one
+            // and carry on from the same place, a few times before giving up.
+            guard recoveries < 3 else {
+                fail("The audio stream stopped. Press Play to retry.")
+                return
+            }
+            recoveries += 1
+            recovered = true
+            clearItem()
+            if let local = cache.cached(videoID) { startCached(local) } else { resolve(videoID) }
+            return
+        }
+        // No audio ever came from this route (YouTube refused the link): try the song's other routes.
+        // The engine says when none are left.
+        if !rejectedPaths.contains(path) { rejectedPaths.append(path) }
+        if rejectedPaths.count > 5 {
             fail("The audio stream stopped. Press Play to retry.")
             return
         }
-        rejectedPaths.append(path)
         clearItem()
         resolve(videoID)
     }
@@ -354,6 +408,7 @@ final class OnlinePlayer {
         if let request { providers.cancelYouTubeRequest(request) }
         request = nil
         statusObservation = nil
+        loadedObservation = nil
         endObservers.forEach(NotificationCenter.default.removeObserver)
         endObservers.removeAll()
         player.pause()
