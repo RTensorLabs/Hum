@@ -2,6 +2,25 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.19 (versionCode 63)
+
+### Fixed
+- Home loads again on accounts where YouTube has added its new “Speed dial” row. Hum could not read that row and showed none of Home. The songs, albums and playlists in Speed dial now appear, with the category chips.
+
+### New
+- Hum’s look has new colours: Black Cherry when dark and Rosewater when light.
+- More accent colours: Blue, Mint, Amber and Acid Green. The page no longer takes on a tint from the accent.
+
+### Removed
+- Lyrics and lyric translation. They were found for too few songs and often did not match the one playing. The switch above the seek bar now opens Up next, and the card under the cover shows the next song.
+
+### Known
+- Apple Music account playback is not available on 32-bit phones; Hum says so instead of failing.
+- Apple Music account playback is experimental and was built for Android 11 and newer; on Android 9 or 10 it may not start.
+- A playlist in the search results shows its author, not its song count: YouTube does not send the count with search results.
+- Connecting YouTube Music after choosing a Google account still opens Google’s sign-in page: Google does not let other apps reuse the phone’s Google login.
+- Spotify accounts made with Google, Apple or Facebook cannot use those buttons inside Hum: sign in with the account’s email or phone number.
+
 ## 0.4.0-beta.18 (versionCode 62)
 
 ### Fixed

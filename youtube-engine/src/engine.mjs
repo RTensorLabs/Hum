@@ -21,7 +21,7 @@ const transportFetch = nativeTransport(native, 'musicHttpResult');
 let lastMusicLoggedOut = null;
 let desiredSuggestions = null;
 const MUSIC_ORIGIN = 'https://music.youtube.com';
-const MUSIC_PATHS = /^\/youtubei\/v1\/(browse|next|search|music\/get_search_suggestions|browse\/edit_playlist|playlist\/(create|delete|get_add_to_playlist)|like\/(like|dislike|removelike))$/;
+const MUSIC_PATHS = /^\/youtubei\/v1\/(browse|next|search|music\/get_search_suggestions|music\/get_queue|browse\/edit_playlist|playlist\/(create|delete|get_add_to_playlist)|like\/(like|dislike|removelike))$/;
 /**
  * YouTube Music's own web client talks to music.youtube.com. Sending its requests to
  * www.youtube.com with a www-signed SAPISIDHASH can come back as a signed-out,
