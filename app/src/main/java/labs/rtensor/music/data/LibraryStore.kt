@@ -51,12 +51,27 @@ class LibraryStore(context: Context) {
         get() = prefs.getString("theme", "system") ?: "system"
         set(value) { prefs.edit().putString("theme", value).apply() }
     var accent: AccentChoice
-        get() = AccentChoice.parse(prefs.getString("accent", null))
-        set(value) { prefs.edit().putString("accent", value.wire).apply() }
+        // Before palettes, Berry was the default accent. Let it follow the palette instead; Black Cherry's own accent is Berry.
+        get() = prefs.getString("accent", null).let {
+            if (it == AccentChoice.SIGNAL.wire && !prefs.contains("palette")) AccentChoice.AUTO else AccentChoice.parse(it)
+        }
+        // Saving the palette too marks a Berry picked from now on as a real choice.
+        set(value) { prefs.edit().putString("accent", value.wire).putString("palette", palette.wire).apply() }
+    var palette: PaletteChoice
+        get() = PaletteChoice.parse(prefs.getString("palette", null))
+        set(value) {
+            val kept = accent
+            prefs.edit().putString("palette", value.wire).putString("accent", kept.wire).apply()
+        }
     /** Hum is the only look, so the stored value is ignored. */
     var look: LookChoice
         get() = LookChoice.parse(prefs.getString("look", null))
         set(value) { prefs.edit().putString("look", value.wire).apply() }
+    /** A random label for this install, shown in feedback so two reports from one person can be told
+     * apart from two people. It is not tied to the phone or to any account. */
+    val humId: String
+        get() = prefs.getString("hum_id", null) ?: java.util.UUID.randomUUID().toString().take(8).uppercase()
+            .also { prefs.edit().putString("hum_id", it).apply() }
     var reducedMotion: Boolean
         get() = prefs.getBoolean("reduced_motion", false)
         set(value) { prefs.edit().putBoolean("reduced_motion", value).apply() }

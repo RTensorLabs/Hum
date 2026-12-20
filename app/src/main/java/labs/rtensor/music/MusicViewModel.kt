@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import labs.rtensor.dsp.ListeningMode
 import labs.rtensor.music.data.AccentChoice
 import labs.rtensor.music.data.LookChoice
+import labs.rtensor.music.data.PaletteChoice
 import labs.rtensor.music.data.LibraryStore
 import labs.rtensor.music.data.SearchHistory
 import labs.rtensor.music.data.LocalAudioImporter
@@ -102,8 +103,11 @@ data class MusicState(
     val history: List<Track> = emptyList(),
     val queue: List<Track> = emptyList(),
     val queueIndex: Int = -1,
+    /** Media3's repeat mode: off, this song, or the whole queue. */
+    val repeat: Int = Player.REPEAT_MODE_OFF,
     val theme: String = "system",
     val accent: AccentChoice = AccentChoice.DEFAULT,
+    val palette: PaletteChoice = PaletteChoice.DEFAULT,
     val look: LookChoice = LookChoice.DEFAULT,
     val reducedMotion: Boolean = false,
     val developerOptions: Boolean = false,
@@ -196,7 +200,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun route(track: Track) = routes.getOrPut(track.id) { PlaybackRoute.choose(track, masters.entries.filterNot { it.uri in library.removedLocalUris }) }
     private val mutable = MutableStateFlow(MusicState(
         saved = library.tracks("saved"), history = library.tracks("history"), googleProfile = googleProfiles.load(),
-        theme = library.theme, accent = library.accent, look = library.look, reducedMotion = library.reducedMotion, playEvents = initialEvents.filterNot { library.isRemoved(it.track) },
+        theme = library.theme, accent = library.accent, palette = library.palette, look = library.look, reducedMotion = library.reducedMotion, playEvents = initialEvents.filterNot { library.isRemoved(it.track) },
         developerOptions = library.developerOptions,
         recommendationEngine = library.recommendationEngine,
         spotifyAccount = spotify.state.value,
@@ -383,7 +387,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun attachController(c: MediaController) {
         controller = c
-        radio = RadioQueue(c, viewModelScope, enabled = { mutable.value.autoplay }, fetch = ::providerRadio,
+        radio = RadioQueue(c, viewModelScope, enabled = { mutable.value.autoplay && c.repeatMode != Player.REPEAT_MODE_ALL }, fetch = ::providerRadio,
             mediaItem = ::mediaItem, status = { loading, error -> mutable.update { it.copy(radioLoading = loading, radioError = error) } },
             providerLabel = { mutable.value.recommendationEngine.label })
         c.addListener(listener)
@@ -663,6 +667,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             current = restored?.takeUnless(library::isRemoved)?.let(::enrich),
             queue = if (includeQueue) queue.map(::enrich) else queue,
             queueIndex = c.currentMediaItemIndex,
+            repeat = c.repeatMode,
             routeLabel = currentRoute(it.audioProcessing),
             playing = c.isPlaying,
             // A paused song that is still loading is paused, not "Loading".
@@ -1056,6 +1061,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         library.theme = value; mutable.update { it.copy(theme = value) }
     }
     fun accent(value: AccentChoice) { library.accent = value; mutable.update { it.copy(accent = value) } }
+    fun palette(value: PaletteChoice) { library.palette = value; mutable.update { it.copy(palette = value) } }
     fun reducedMotion(value: Boolean) { library.reducedMotion = value; mutable.update { it.copy(reducedMotion = value) } }
     fun clearError() { mutable.update { it.copy(error = null, errorDiagnostic = "") } }
     fun clearHistory() {
@@ -1099,6 +1105,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (actual?.libraryKey() != expected.libraryKey()) { actionMessage("The queue changed. Open the song options again."); return }
             c.removeMediaItem(index); syncPlayer(includeQueue = true)
         }
+    }
+    /** Drag and drop in Up next. [expected] guards against the queue having changed meanwhile. */
+    fun moveQueued(from: Int, to: Int, expected: Track) {
+        val c = controller ?: return
+        val upcoming = c.currentMediaItemIndex + 1 until c.mediaItemCount
+        if (from !in upcoming || to !in upcoming || from == to) return
+        val actual = catalogueCache.read(c.getMediaItemAt(from).mediaMetadata.extras?.getString("catalogue_track"))
+        if (actual?.libraryKey() != expected.libraryKey()) { actionMessage("The queue changed. Try moving the song again."); return }
+        c.moveMediaItem(from, to); syncPlayer(includeQueue = true)
+    }
+    fun shuffleQueue() {
+        val c = controller ?: return
+        if (c.mediaItemCount - c.currentMediaItemIndex < 3) return
+        // One refresh after all the moves, not one per move.
+        c.removeListener(listener)
+        try { labs.rtensor.music.playback.SongQueueActions.shuffle(c) } finally { c.addListener(listener) }
+        syncPlayer(includeQueue = true)
+    }
+    /** Off, then the whole queue, then this song. */
+    fun cycleRepeat() {
+        val c = controller ?: return
+        c.repeatMode = when (c.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        syncPlayer()
+        if (c.repeatMode != Player.REPEAT_MODE_ALL) radio?.request()
     }
     fun startRadio(track: Track) {
         if (track.source == Source.LOCAL) { actionMessage("Choose a catalogue song to start radio."); return }

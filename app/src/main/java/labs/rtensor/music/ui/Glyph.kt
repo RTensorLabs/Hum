@@ -78,6 +78,18 @@ internal object Glyph {
     val Next = outline("Next") {
         moveTo(6f, 5f); lineTo(16f, 12f); lineTo(6f, 19f); close(); moveTo(20f, 5f); lineTo(20f, 19f)
     }
+    val Shuffle = outline("Shuffle") {
+        moveTo(3f, 7f); lineTo(7f, 7f); curveTo(11f, 7f, 13f, 17f, 17f, 17f); lineTo(21f, 17f)
+        moveTo(3f, 17f); lineTo(7f, 17f); curveTo(11f, 17f, 13f, 7f, 17f, 7f); lineTo(21f, 7f)
+        moveTo(18f, 4f); lineTo(21f, 7f); lineTo(18f, 10f); moveTo(18f, 14f); lineTo(21f, 17f); lineTo(18f, 20f)
+    }
+    private val repeatLoop: PathBuilder.() -> Unit = {
+        moveTo(17f, 3f); lineTo(21f, 7f); lineTo(17f, 11f); moveTo(21f, 7f); lineTo(7f, 7f); curveTo(4.8f, 7f, 3f, 8.8f, 3f, 11f)
+        moveTo(7f, 21f); lineTo(3f, 17f); lineTo(7f, 13f); moveTo(3f, 17f); lineTo(17f, 17f); curveTo(19.2f, 17f, 21f, 15.2f, 21f, 13f)
+    }
+    val Repeat = outline("Repeat") { repeatLoop() }
+    val RepeatOne = outline("Repeat one") { repeatLoop(); moveTo(11f, 10.5f); lineTo(12.5f, 9.8f); lineTo(12.5f, 14.4f) }
+    val DragHandle = outline("Drag handle") { moveTo(5f, 9f); lineTo(19f, 9f); moveTo(5f, 15f); lineTo(19f, 15f) }
     val Queue = outline("Queue") {
         moveTo(3f, 5f); lineTo(20f, 5f); moveTo(3f, 10f); lineTo(20f, 10f)
         moveTo(3f, 15f); lineTo(10f, 15f); moveTo(3f, 20f); lineTo(10f, 20f)

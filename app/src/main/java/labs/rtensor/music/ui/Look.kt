@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import labs.rtensor.music.data.LookChoice
+import labs.rtensor.music.data.PaletteChoice
 import java.util.Locale
 
 /** Listening room, dark: near-black ground, a lifted panel, warm paper text and a muted grey. */
@@ -88,24 +89,17 @@ internal data class Look(
     val field: Shape get() = when (choice) { LookChoice.CLASSIC -> RectangleShape; LookChoice.SOFT -> RoundedCornerShape(14.dp); LookChoice.ROOM -> RoundedCornerShape(24.dp); LookChoice.HUM -> RoundedCornerShape(percent = 50) }
 }
 
-private val BlackCherry = Color(0xFF24111C)
-private val CherryChrome = Color(0xFF291621)
-private val CherryText = Color(0xFFFCEAF1)
-private val CherryMuted = Color(0xFFD9B5C6)
-private val Rosewater = Color(0xFFFFF2F3)
-private val RoseText = Color(0xFF3E1930)
-
-internal fun humLook(dark: Boolean): Look = if (dark) Look(
-    LookChoice.HUM, dark = true,
-    background = BlackCherry, panel = Color(0xFF341D2A), text = CherryText, muted = CherryMuted,
-    line = CherryText.copy(alpha = .16f).compositeOver(BlackCherry),
-    stage = CherryChrome, stageText = CherryText, stageMuted = CherryMuted,
-) else Look(
-    LookChoice.HUM, dark = false,
-    background = Rosewater, panel = Color(0xFFFFF0F2), text = RoseText, muted = Color(0xFF694454),
-    line = RoseText.copy(alpha = .16f).compositeOver(Rosewater),
-    stage = CherryChrome, stageText = CherryText, stageMuted = CherryMuted,
-)
+/** Hum in [palette]. The dock stays in the palette's dark form in both modes, like a stage. */
+internal fun humLook(dark: Boolean, palette: PaletteChoice = PaletteChoice.DEFAULT): Look {
+    val page = palette.colours(dark)
+    val night = palette.colours(true)
+    return Look(
+        LookChoice.HUM, dark,
+        background = page.canvas, panel = page.panel, text = page.ink, muted = page.muted,
+        line = page.ink.copy(alpha = .16f).compositeOver(page.canvas),
+        stage = night.frame, stageText = night.ink, stageMuted = night.muted,
+    )
+}
 
 internal fun roomLook(dark: Boolean): Look = if (dark) Look(
     LookChoice.ROOM, dark = true,
@@ -152,11 +146,11 @@ internal fun softOnPrimary(dark: Boolean): Color = if (dark) Color(0xFF240A13) e
 /** Soft's pink container (selected chips, the dock pill, icon tiles, banners). */
 internal fun softContainer(dark: Boolean): Color = if (dark) Color(0xFF432733) else Color(0xFFF9E5EB)
 
-internal fun lookFor(choice: LookChoice, dark: Boolean): Look = when (choice) {
+internal fun lookFor(choice: LookChoice, dark: Boolean, palette: PaletteChoice = PaletteChoice.DEFAULT): Look = when (choice) {
     LookChoice.CLASSIC -> classicLook(dark)
     LookChoice.SOFT -> softLook(dark)
     LookChoice.ROOM -> roomLook(dark)
-    LookChoice.HUM -> humLook(dark)
+    LookChoice.HUM -> humLook(dark, palette)
 }
 
 internal val LocalLook = staticCompositionLocalOf { roomLook(dark = false) }

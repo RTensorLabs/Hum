@@ -1,5 +1,17 @@
 package labs.rtensor.music.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -64,7 +76,8 @@ internal fun LazyListScope.providerShelves(sections: List<FeedSection>, onEntry:
                     Icon(Icons.Outlined.PlayArrow, null, Modifier.size(16.dp)); Text("Play all", fontSize = 12.sp)
                 }
             }
-            if (section.items.all { it.kind == "browse" }) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (section.title.equals("Speed dial", ignoreCase = true)) SpeedDial(section.items, onEntry)
+            else if (section.items.all { it.kind == "browse" }) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(section.items, key = { i, entry -> "$i:${entry.id}" }) { _, entry ->
                     OutlinedButton(onClick = { onEntry(entry) }, shape = LocalLook.current.card) { Text(entry.title, maxLines = 1) }
                 }
@@ -98,6 +111,46 @@ internal fun LazyListScope.providerShelves(sections: List<FeedSection>, onEntry:
                 }
             }
         }
+    }
+}
+
+/**
+ * YouTube Music's Speed dial as it reads there: small square tiles three across and two down, so six
+ * picks are in reach at once; swiping sideways brings the next six.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SpeedDial(entries: List<FeedEntry>, onEntry: (FeedEntry) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 8.dp
+        val tile = (maxWidth - gap * 2) / 3
+        val state = rememberLazyListState()
+        LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(gap),
+            flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start)) {
+            itemsIndexed(entries.chunked(6), key = { i, _ -> i }) { _, page ->
+                Column(Modifier.width(maxWidth), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    page.chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            row.forEach { entry -> SpeedDialTile(entry, tile, onEntry) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One Speed dial pick: the artwork, with its name over a shade along the bottom. */
+@Composable
+private fun SpeedDialTile(entry: FeedEntry, size: Dp, onEntry: (FeedEntry) -> Unit) {
+    val song = entry.takeIf { it.videoId.isNotBlank() || it.kind == "spotify_track" }?.asTrack()
+    val artwork = song ?: Track(entry.id, entry.title, entry.subtitle, "", entry.artwork)
+    Box(Modifier.size(size).clip(LocalLook.current.art)
+        .then(if (song != null) Modifier.songClickable(song) { onEntry(entry) } else Modifier.clickable { onEntry(entry) })) {
+        Artwork(artwork, Modifier.size(size), size = size)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(.45f to Color.Transparent, 1f to Color.Black.copy(alpha = .85f))))
+        Text(entry.title, Modifier.align(Alignment.BottomStart).padding(8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
     }
 }
 

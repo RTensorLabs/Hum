@@ -49,16 +49,16 @@ class AccentColourTest {
         }
     }
 
-    @Test fun unknownOrMissingStoredAccentFallsBackToTheBerryDefault() {
-        // Nobody chose: new installs and earlier users both get Berry.
-        assertEquals(AccentChoice.SIGNAL, AccentChoice.DEFAULT)
-        assertEquals(AccentChoice.SIGNAL, LibraryStore(context).accent)
-        assertEquals(AccentChoice.SIGNAL, MusicState().accent)
+    @Test fun unknownOrMissingStoredAccentFallsBackToThePaletteDefault() {
+        // Nobody chose: new installs and earlier users both get the palette's own accent (Berry on Black Cherry).
+        assertEquals(AccentChoice.AUTO, AccentChoice.DEFAULT)
+        assertEquals(AccentChoice.AUTO, LibraryStore(context).accent)
+        assertEquals(AccentChoice.AUTO, MusicState().accent)
         prefs.edit().putString("accent", "teal").commit()
-        assertEquals(AccentChoice.SIGNAL, LibraryStore(context).accent)
+        assertEquals(AccentChoice.AUTO, LibraryStore(context).accent)
         prefs.edit().putString("accent", "").commit()
-        assertEquals(AccentChoice.SIGNAL, LibraryStore(context).accent)
-        assertEquals(AccentChoice.SIGNAL, AccentChoice.parse(null))
+        assertEquals(AccentChoice.AUTO, LibraryStore(context).accent)
+        assertEquals(AccentChoice.AUTO, AccentChoice.parse(null))
         // An explicit choice is kept.
         prefs.edit().putString("accent", "cobalt").commit()
         assertEquals(AccentChoice.COBALT, LibraryStore(context).accent)

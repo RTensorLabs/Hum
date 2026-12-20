@@ -268,20 +268,20 @@ class CoverAccentUiTest {
         }
     }
 
-    @Test fun anUpgradedInstallShowsBerrySelected() {
+    @Test fun anUpgradedInstallShowsThePaletteAccentSelected() {
         // What 0.3.32 left behind: other settings, but no accent (it had no accent setting).
         val prefs = context.getSharedPreferences("music_library", Context.MODE_PRIVATE)
         prefs.edit().clear().putString("theme", "dark").putBoolean("reduced_motion", true).putBoolean("autoplay", true).commit()
         val store = LibraryStore(context)
-        assertEquals(AccentChoice.SIGNAL, store.accent)
+        assertEquals(AccentChoice.AUTO, store.accent)
         assertNull("reading the default writes nothing", prefs.getString("accent", null))
         val state = mutableStateOf(MusicState(look = labs.rtensor.music.data.LookChoice.ROOM, theme = store.theme, accent = store.accent, reducedMotion = true))
         compose.setContent { MusicApp(state.value, initialPage = "settings", onAccent = { state.value = state.value.copy(accent = it) }) }
         compose.settingsTab("Appearance")
-        compose.onNodeWithContentDescription("Berry accent colour").performScrollTo().assertIsSelected()
+        compose.onNodeWithContentDescription("Palette accent colour").performScrollTo().assertIsSelected()
         compose.onNodeWithContentDescription("Cover accent colour").assertIsNotSelected()
         // A value this build does not know (a later build's colour) also means "nobody chose".
         prefs.edit().putString("accent", "teal").commit()
-        assertEquals(AccentChoice.SIGNAL, LibraryStore(context).accent)
+        assertEquals(AccentChoice.AUTO, LibraryStore(context).accent)
     }
 }

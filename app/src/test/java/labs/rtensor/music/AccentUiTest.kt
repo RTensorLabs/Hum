@@ -73,19 +73,19 @@ class AccentUiTest {
             assertTrue("${choice.label} target is at least 48dp", (size.right - size.left).value >= 48f && (size.bottom - size.top).value >= 48f)
             node.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton))
         }
-        // Nobody has chosen yet, so the default Berry is selected.
-        compose.onNodeWithContentDescription("Berry accent colour").assertIsSelected()
+        // Nobody has chosen yet, so the palette's own accent is selected.
+        compose.onNodeWithContentDescription("Palette accent colour").assertIsSelected()
         compose.onNodeWithContentDescription("Cover accent colour").assertIsNotSelected()
         compose.onNodeWithContentDescription("Blue accent colour").assertIsNotSelected().performClick()
-        compose.onNodeWithContentDescription("Rosewater theme").assertIsSelected()
-        compose.onNodeWithContentDescription("Black Cherry theme").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Light theme").assertIsSelected()
+        compose.onNodeWithContentDescription("Dark theme").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithContentDescription("Blue accent colour").assertIsSelected()
         compose.runOnIdle { assertEquals(listOf(AccentChoice.BLUE), chosen) }
         compose.onNodeWithContentDescription("Berry accent colour").assertIsNotSelected()
         save(snapshot(), "settings-accent-blue")
-        compose.onNodeWithContentDescription("Cover accent colour").performClick()
+        compose.onNodeWithContentDescription("Cover accent colour").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(AccentChoice.COVER, state.value.accent) }
-        compose.onNodeWithText("Taken from the artwork of the song that is playing. Berry is used when there is none.").assertExists()
+        compose.onNodeWithText("Taken from the artwork of the song that is playing. The palette’s accent is used when there is none.").assertExists()
     }
 
     /** Renders the player for each fixed accent in both themes and checks the Play fill, label and heart. */

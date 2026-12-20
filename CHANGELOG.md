@@ -2,6 +2,28 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.20 (versionCode 64)
+
+### New
+- Eight more palettes from Hum for Mac, chosen in Settings → Appearance: Rosewater Refined, Whisky & Brass, Tidewater, Marquee, Newsprint, Velvet Booth, Forest Radio and Clay, each in dark and light. The new “Palette” accent follows the one you pick.
+- Up next can be reordered: drag a song by its handle, or swipe it left to remove it. “Play next” on a queued song moves it to the front.
+- Shuffle and Repeat (the queue, or one song) beside the player’s buttons.
+- Your recap: minutes, top songs and top artists for 7 days, 30 days, this year or all time, made on your phone and shared as a picture. Find it in Settings → About or in Library → History.
+- Send feedback, in Settings → About. You choose the app and who receives it. The message carries the Hum version, phone model, Android version and a random Hum ID, all shown before you send. Hum sends nothing by itself.
+
+### Changed
+- One “Up next” card under the player’s buttons replaces the old card and button, and the cover is a little larger.
+- Speed dial on Home shows six picks at once.
+
+### Known
+- Dragging a song in Up next does not scroll the list; to move it a long way, use “Play next” in its menu.
+- The recap counts your latest 2,000 plays.
+- Apple Music account playback is not available on 32-bit phones; Hum says so instead of failing.
+- Apple Music account playback is experimental and was built for Android 11 and newer; on Android 9 or 10 it may not start.
+- A playlist in the search results shows its author, not its song count: YouTube does not send the count with search results.
+- Connecting YouTube Music after choosing a Google account still opens Google’s sign-in page: Google does not let other apps reuse the phone’s Google login.
+- Spotify accounts made with Google, Apple or Facebook cannot use those buttons inside Hum: sign in with the account’s email or phone number.
+
 ## 0.4.0-beta.19 (versionCode 63)
 
 ### Fixed

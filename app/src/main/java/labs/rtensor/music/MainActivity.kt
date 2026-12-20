@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
                 state = state,
                 songActions = remember { labs.rtensor.music.ui.SongActionCallbacks(
                     playNext = model::playNext, addToQueue = model::addToQueue, startRadio = model::startRadio, removeQueued = model::removeQueued,
+                    moveQueued = model::moveQueued, shuffleQueue = model::shuffleQueue, cycleRepeat = model::cycleRepeat,
                     download = model::download, removeDownload = model::removeDownload,
                     loadPlaylists = model::loadPlaylists, openPlaylist = model::openPlaylist, closePlaylist = model::closePlaylist,
                     createPlaylist = model::createPlaylist, addToPlaylist = model::addToPlaylist, renamePlaylist = model::renamePlaylist,
@@ -149,7 +150,7 @@ class MainActivity : ComponentActivity() {
                 onPlay = model::play, onToggle = model::toggle,
                 onPrevious = model::previous, onNext = model::next, onSkipTo = model::skipTo,
                 onSeek = model::seek, onSave = model::save,
-                onTheme = model::theme, onAccent = model::accent,
+                onTheme = model::theme, onAccent = model::accent, onPalette = model::palette,
                 onOpenLocal = { local.launch(labs.rtensor.music.data.LocalAudioImporter.PICKER_TYPES) },
                 onImportFolder = { songFolder.launch(null) }, onExportDownloads = { exportFolder.launch(null) },
                 onChooseMasters = { mastersFolder.launch(null) }, onClearMasters = model::clearMasters,

@@ -36,6 +36,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import labs.rtensor.music.data.AccentChoice
 import labs.rtensor.music.data.ArtworkUrl
+import labs.rtensor.music.data.PaletteChoice
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -94,6 +95,8 @@ internal fun onAccentFor(accent: Color): Color = if (contrastRatio(accent, Ink) 
 
 /** The colour a fixed choice paints. Ink has no hue: it is ink on paper and paper on ink. */
 internal fun fixedAccent(choice: AccentChoice, dark: Boolean): Color? = when (choice) {
+    // The palette's own accent belongs to Hum (see [humAccent]); the older looks fall back to Signal.
+    AccentChoice.AUTO -> null
     AccentChoice.SIGNAL -> SignalAccent
     AccentChoice.BLUE -> if (dark) Color(0xFF7EB9FF) else Color(0xFF164EBC)
     AccentChoice.MINT -> if (dark) Color(0xFF77E3B8) else Color(0xFF086746)
@@ -106,9 +109,13 @@ internal fun fixedAccent(choice: AccentChoice, dark: Boolean): Color? = when (ch
     AccentChoice.COVER -> null
 }
 
-internal fun humAccent(choice: AccentChoice, dark: Boolean, cover: Color? = null): Color {
-    val berry = if (dark) Color(0xFFFFA6C2) else Color(0xFFA32651)
-    return if (choice == AccentChoice.SIGNAL) berry else fixedAccent(choice, dark) ?: cover?.takeIf { it.isSpecified } ?: berry
+internal fun humAccent(choice: AccentChoice, dark: Boolean, cover: Color? = null, palette: PaletteChoice = PaletteChoice.DEFAULT): Color {
+    val own = palette.colours(dark).accent
+    return when (choice) {
+        AccentChoice.AUTO -> own
+        AccentChoice.SIGNAL -> PaletteChoice.CLASSIC.colours(dark).accent
+        else -> fixedAccent(choice, dark) ?: cover?.takeIf { it.isSpecified } ?: own
+    }
 }
 
 internal fun accentColours(choice: AccentChoice, dark: Boolean, cover: Color?): AccentColours {

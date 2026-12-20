@@ -25,6 +25,13 @@ internal object SongQueueActions {
             .firstOrNull { player.getMediaItemAt(it).mediaMetadata.extras?.getString(RADIO) != null } ?: player.mediaItemCount
         player.addMediaItem(index, item)
     }
+    /** Puts the songs after the playing one in a random order. The playing song is not touched. */
+    fun shuffle(player: Player, random: kotlin.random.Random = kotlin.random.Random.Default) {
+        for (to in player.currentMediaItemIndex + 1 until player.mediaItemCount - 1) {
+            val from = random.nextInt(to, player.mediaItemCount)
+            if (from != to) player.moveMediaItem(from, to)
+        }
+    }
     private fun key(item: MediaItem) = runCatching {
         Track.fromJson(JSONObject(item.mediaMetadata.extras?.getString("catalogue_track").orEmpty())).libraryKey()
     }.getOrDefault(item.mediaId)

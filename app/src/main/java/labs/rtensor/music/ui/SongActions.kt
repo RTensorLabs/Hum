@@ -43,6 +43,7 @@ import labs.rtensor.music.data.UserPlaylist
 class SongActionCallbacks(
     val playNext: (Track) -> Unit = {}, val addToQueue: (Track) -> Unit = {},
     val startRadio: (Track) -> Unit = {}, val removeQueued: (Int, Track) -> Unit = { _, _ -> },
+    val moveQueued: (Int, Int, Track) -> Unit = { _, _, _ -> }, val shuffleQueue: () -> Unit = {}, val cycleRepeat: () -> Unit = {},
     val loadPlaylists: (Track?) -> Unit = {}, val openPlaylist: (UserPlaylist, Boolean) -> Unit = { _, _ -> },
     val closePlaylist: () -> Unit = {},
     val createPlaylist: (String, List<Track>, Boolean) -> Unit = { _, _, _ -> },
@@ -140,7 +141,12 @@ internal fun SongActionsHost(state: MusicState, actions: SongActionCallbacks, on
                         HorizontalDivider()
                     }
                     item { MenuAction("Play now", Icons.Outlined.PlayArrow) { target = null; onPlay(track) } }
-                    item { MenuAction("Play next", Glyph.Next) { target = null; actions.playNext(track) } }
+                    item { MenuAction("Play next", Glyph.Next) {
+                        target = null
+                        // A song already waiting in the queue moves up instead of being added twice.
+                        val queued = selected.queueIndex?.takeIf { it > state.queueIndex }
+                        if (queued == null) actions.playNext(track) else actions.moveQueued(queued, state.queueIndex + 1, track)
+                    } }
                     item { MenuAction("Add to queue", Glyph.Queue) { target = null; actions.addToQueue(track) } }
                     if (track.source != Source.LOCAL) item {
                         MenuAction("Start radio", Glyph.Sparkle) { target = null; actions.startRadio(track) }

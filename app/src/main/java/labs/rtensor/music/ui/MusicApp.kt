@@ -131,6 +131,7 @@ import labs.rtensor.music.MusicState
 import labs.rtensor.music.R
 import labs.rtensor.music.data.AccentChoice
 import labs.rtensor.music.data.LookChoice
+import labs.rtensor.music.data.PaletteChoice
 import labs.rtensor.music.data.ArtworkUrl
 import labs.rtensor.music.data.Track
 import labs.rtensor.music.data.Source
@@ -284,15 +285,19 @@ private const val AccentMs = 240
  */
 @Composable
 fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, accent: AccentChoice = AccentChoice.SIGNAL,
-    coverAccent: Color? = null, darkStatusBar: Boolean = false, look: LookChoice = LookChoice.DEFAULT, content: @Composable () -> Unit) {
+    coverAccent: Color? = null, darkStatusBar: Boolean = false, look: LookChoice = LookChoice.DEFAULT, palette: PaletteChoice = PaletteChoice.DEFAULT,
+    content: @Composable () -> Unit) {
     val dark = theme == "dark" || (theme == "system" && isSystemInDarkTheme())
-    val tokens = remember(look, dark) { lookFor(look, dark) }
+    val tokens = remember(look, dark, palette) { lookFor(look, dark, palette) }
     // Classic is the 0.3.32 Signal look: always the Signal orange, never a cover colour. Soft is
     // the 0.3.31 design: always its own raspberry.
     val chosen = if (tokens.classic) AccentChoice.SIGNAL else accent
     val target = remember(chosen, dark, coverAccent, tokens) {
         if (tokens.soft) (if (dark) SoftRaspberryNight else SoftRaspberry).let { AccentColours(it, softOnPrimary(dark), it) }
-        else if (tokens.hum) humAccent(chosen, dark, coverAccent).let { AccentColours(it, onAccentFor(it), visibleOnDock(it)) }
+        else if (tokens.hum) humAccent(chosen, dark, coverAccent, palette).let {
+            val own = palette.colours(dark)
+            AccentColours(it, if (it == own.accent) own.accentInk else onAccentFor(it), visibleOnDock(it))
+        }
         else accentColours(chosen, dark, coverAccent.takeIf { tokens.room })
     }
     // Respect both the app's reduced-motion setting and the system animator duration scale.
@@ -357,7 +362,7 @@ fun MusicTheme(theme: String = "light", darkNavigationBar: Boolean = false, acce
 fun SavedMusicTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val store = remember { labs.rtensor.music.data.LibraryStore(context.applicationContext) }
-    MusicTheme(store.theme, accent = store.accent, look = store.look, content = content)
+    MusicTheme(store.theme, accent = store.accent, look = store.look, palette = store.palette, content = content)
 }
 
 internal val LocalReducedMotion = staticCompositionLocalOf { false }
@@ -376,6 +381,7 @@ fun MusicApp(
     onSeek: (Long) -> Unit = {}, onSave: (Track) -> Unit = {},
     onTheme: (String) -> Unit = {},
     onAccent: (AccentChoice) -> Unit = {},
+    onPalette: (PaletteChoice) -> Unit = {},
     onOpenLocal: () -> Unit = {},
     onChooseMasters: () -> Unit = {},
     onImportFolder: () -> Unit = {},
@@ -494,7 +500,7 @@ fun MusicApp(
         val hasDock = page in rootPages + listOf("collection", "provider-feed", "feed-section")
         val darkDock = hasDock && (state.look == LookChoice.CLASSIC || state.look == LookChoice.ROOM)
         MusicTheme(state.theme, darkNavigationBar = darkDock || tones != null, accent = state.accent,
-            coverAccent = cover?.accent, darkStatusBar = tones != null, look = state.look) {
+            coverAccent = cover?.accent, darkStatusBar = tones != null, look = state.look, palette = state.palette) {
     SongActionsHost(state, songActions, onSave, onPlay = { play(it, listOf(it)) },
         onArtist = { onQuery(it); onSearch(); page = root }) {
             Scaffold(
@@ -589,7 +595,7 @@ fun MusicApp(
                                     active = page == "explore" && exploreTab == "for-you" && !showResults, recommendations = homeRecommendations)
                             }
                             "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay)
-                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering)
+                            "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, songActions)
                             "provider-feed", "feed-section" -> {
                                 val exploreSection = target == "feed-section" && expandedFromExplore
                                 val sections = when { expandedFromCollection && target == "feed-section" -> state.collectionSections
@@ -613,7 +619,7 @@ fun MusicApp(
                                     state.collectionEntry.title, active = page == "collection")
                                 else CollectionScreen(state, ::play, onSave, onMoreCollection)
                             }
-                            "settings" -> SettingsScreen(state, onTheme, onAccent, onOpenLocal, onChooseMasters, onImportFolder, onExportDownloads, onClearMasters, onClearHistory,
+                            "settings" -> SettingsScreen(state, onTheme, onAccent, onPalette, onOpenLocal, onChooseMasters, onImportFolder, onExportDownloads, onClearMasters, onClearHistory,
                                 onConnect, onWebSignIn, onDisconnect, onCancelConnect, onGoogleSignIn, onGoogleSignOut, onCancelGoogle, onCheckUpdates, onDownloadUpdate, onInstallUpdate,
                                 onAutoplay, onTrackHistory, onConnectSource, onRemoveSource, onConnectTidal, onDisconnectTidal, onCancelTidal,
                                 onConnectApple, onNativeApple, onDisconnectApple, onCancelApple, onDeveloperOptions,
@@ -1696,6 +1702,8 @@ private fun HistoryList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
             if (state.trackHistory) "Songs you listen to for more than a few seconds show up here, with how long you listened." else "Turn on listening history in Settings › Privacy.", Glyph.History)
         return
     }
+    var showRecap by rememberSaveable { mutableStateOf(false) }
+    if (showRecap) RecapSheet(events, state.trackHistory, onDismiss = { showRecap = false })
     val days = remember(events) { ListeningHistory.days(events) }
     val stats = remember(events) { ListeningHistory.stats(events) }
     val timeFormat = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
@@ -1706,6 +1714,9 @@ private fun HistoryList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
                 StatTile("${stats.playsThisWeek}", "plays this week", Modifier.weight(1f))
                 StatTile(stats.topArtist ?: "—", "top artist", Modifier.weight(1.3f), small = true)
             }
+        }
+        item(key = "recap") {
+            OutlinedButton(onClick = { showRecap = true }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) { Text("See your recap") }
         }
         days.forEach { day ->
             stickyHeader(key = "day:${day.label}") {
@@ -1733,7 +1744,7 @@ private fun StatTile(value: String, label: String, modifier: Modifier = Modifier
  * it reads 4.5:1 as text on the page, or the text colour if no lightness does.
  */
 @Composable
-private fun playingColour(): Color {
+internal fun playingColour(): Color {
     val accent = LocalAccent.current.accent
     val ground = MaterialTheme.colorScheme.background
     val text = MaterialTheme.colorScheme.onSurface
@@ -1775,7 +1786,7 @@ private const val SwapMs = 180
 @Composable
 private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onSeek: (Long) -> Unit,
     onSave: (Track) -> Unit, onSkipTo: (Int) -> Unit, onProcessing: (Boolean) -> Unit, playbackPosition: StateFlow<Long>?, onRetryRadio: () -> Unit,
-    audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>?, metering: MeteringClaims) {
+    audioLevels: StateFlow<labs.rtensor.dsp.AudioLevelFrame?>?, metering: MeteringClaims, queueActions: SongActionCallbacks) {
     var panelChoice by rememberSaveable { mutableStateOf("") }
     val track = state.loadingTrack ?: state.current
     if (track == null) {
@@ -1789,7 +1800,8 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     val duration = if (pending) 0 else state.durationMs
     val position = if (pending) 0 else state.positionMs
     val queueIndex = state.queueIndex
-    val hasNext = queueIndex >= 0 && queueIndex < state.queue.lastIndex
+    val repeatAll = state.repeat == androidx.media3.common.Player.REPEAT_MODE_ALL
+    val hasNext = queueIndex >= 0 && (queueIndex < state.queue.lastIndex || repeatAll)
     // Same rule as the mini player: buffering never locks the transport, so a stalled song can
     // still be paused or skipped here. Only finding audio (resolving) holds Play/Pause back.
     val canSkip = !pending
@@ -1826,7 +1838,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             LookChoice.CLASSIC -> (maxHeight * .31f).coerceIn(150.dp, 250.dp)
             LookChoice.SOFT -> maxWidth - gutter * 2
             LookChoice.ROOM -> minOf(maxWidth - 40.dp, maxHeight * .37f).coerceAtLeast(150.dp)
-            LookChoice.HUM -> minOf(maxWidth - 40.dp, maxHeight * .38f).coerceAtLeast(150.dp)
+            LookChoice.HUM -> minOf(maxWidth - 40.dp, maxHeight * .41f).coerceAtLeast(150.dp)
         }
         // Hum: "queue" while Up next is open, "" while the big cover shows.
         val panel = if (look.hum && panelChoice == "queue") "queue" else ""
@@ -1889,10 +1901,17 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                         LoadingNote(state, loading, reduced, top = 4.dp)
                         Spacer(Modifier.height(6.dp))
                         // Symmetric transport keeps Play/Pause on the screen centre.
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (look.hum) Arrangement.SpaceBetween else Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (look.hum) QueueModeButton("Shuffle up next", Glyph.Shuffle, false, upcoming.size > 1, queueActions.shuffleQueue)
                             TransportButton("Previous", Glyph.Previous, onPrevious, enabled = canSkip)
                             PlayButton(if (loading) 0 else if (playing) 1 else 2, enabled = !state.resolving, reduced = reduced, onClick = onToggle)
                             TransportButton("Next", Glyph.Next, onNext, enabled = canSkip && hasNext)
+                            if (look.hum) {
+                                val one = state.repeat == androidx.media3.common.Player.REPEAT_MODE_ONE
+                                QueueModeButton(if (one) "Repeat this song" else if (repeatAll) "Repeat the queue" else "Repeat off",
+                                    if (one) Glyph.RepeatOne else Glyph.Repeat, one || repeatAll, true, queueActions.cycleRepeat)
+                            }
                         }
         }
         val playerBlock: @Composable () -> Unit = {
@@ -1944,17 +1963,21 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                     if (!look.hum) playerTail()
                 }
         }
-        val queueItems: LazyListScope.() -> Unit = {
-            // Keyed by song (plus its repeat number), never by position: a position in the key changes
-            // for every row each time the track advances, so the whole list faded out and in on top of
-            // itself and drew across the controls.
-            val seen = HashMap<String, Int>()
-            val queueKeys = upcoming.map { (_, item) -> "q:${item.id}:${seen.merge(item.id, 1, Int::plus)}" }
-            items(upcoming.size, key = { queueKeys[it] }) { slot ->
-                val (index, item) = upcoming[slot]
-                TrackRow(item, false, false, { onSkipTo(index) }, null,
-                    if (reduced) Modifier else Modifier.animateItem(fadeOutSpec = null), SongMenuTarget(item, queueIndex = index))
-            }
+        // Why the queue stops, or what keeps it going.
+        val queueNote = when {
+            state.repeat == androidx.media3.common.Player.REPEAT_MODE_ONE -> "This song repeats until you turn Repeat off."
+            repeatAll -> "The queue starts again after the last song."
+            !state.autoplay -> "The queue ends here. Turn on Autoplay radio in Settings to keep going."
+            state.radioLoading -> "Getting ${state.recommendationEngine.label} recommendations…"
+            state.radioError != null -> state.radioError
+            track.source == labs.rtensor.music.data.Source.LOCAL -> "Local recording · choose another song or add recordings to the queue."
+            else -> "${state.recommendationEngine.label} recommendations continue after this queue."
+        }
+        // Keyed by song (plus its repeat number), never by position: a position in the key changes
+        // for every row each time the track advances, so the whole list faded out and in on top of
+        // itself and drew across the controls.
+        val queueKeys = HashMap<String, Int>().let { seen -> upcoming.map { (_, item) -> "q:${item.id}:${seen.merge(item.id, 1, Int::plus)}" } }
+        val queueTail: LazyListScope.() -> Unit = {
             item(key = "save-queue") {
                 val menus = LocalSongMenus.current
                 TextButton(onClick = { menus?.create?.invoke(state.queue) }, enabled = state.queue.isNotEmpty() && !state.playlistBusy) { Text("Save queue as playlist") }
@@ -1962,17 +1985,18 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             item(key = "queue-end") {
                 Column {
                     HorizontalDivider(color = scheme.outline, thickness = .5.dp)
-                    Text(when {
-                        !state.autoplay -> "The queue ends here. Turn on Autoplay radio in Settings to keep going."
-                        state.radioLoading -> "Getting ${state.recommendationEngine.label} recommendations…"
-                        state.radioError != null -> state.radioError
-                        track.source == labs.rtensor.music.data.Source.LOCAL -> "Local recording · choose another song or add recordings to the queue."
-                        else -> "${state.recommendationEngine.label} recommendations continue after this queue."
-                    },
-                        fontSize = 12.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp))
+                    Text(queueNote, fontSize = 12.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp))
                     if (state.autoplay && state.radioError != null) TextButton(onClick = onRetryRadio) { Text("Retry recommendations") }
                 }
             }
+        }
+        val queueItems: LazyListScope.() -> Unit = {
+            items(upcoming.size, key = { queueKeys[it] }) { slot ->
+                val (index, item) = upcoming[slot]
+                TrackRow(item, false, false, { onSkipTo(index) }, null,
+                    if (reduced) Modifier else Modifier.animateItem(fadeOutSpec = null), SongMenuTarget(item, queueIndex = index))
+            }
+            queueTail()
         }
         if (look.hum) Column(Modifier.fillMaxSize().padding(start = gutter, end = gutter, top = 10.dp)) {
             val deck: @Composable (Modifier) -> Unit = { box ->
@@ -2027,79 +2051,23 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             AnimatedContent(panel, Modifier.weight(1f).fillMaxWidth(), label = "now middle", transitionSpec = {
                 if (reduced) (EnterTransition.None togetherWith ExitTransition.None)
                 else (fadeIn(tween(220, 140)) togetherWith fadeOut(tween(80)))
-            }) { panel -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                when (panel) {
-                    "queue" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp)) { queueItems() }
-                    // Under the big cover: the route and audio notes, then the next song, centred in whatever room is left.
-                    else -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
-                        verticalArrangement = Arrangement.SpaceBetween) {
-                        Column { tailTop() }
-                        NextPeek(upcoming.firstOrNull()?.value) { panelChoice = "queue" }
-                        Spacer(Modifier.height(0.dp))
-                    }
-                }
-            } }
-            // Up next sits just above the seek line, where the thumb already is. Tapping it again closes it.
-            PanelSwitch(panel, upcoming.size, reduced, if (panel != "") verticalSwipe(onDown = close) else Modifier) {
-                panelChoice = if (panel == it) "" else it
+            }) { panel ->
+                if (panel == "queue") HumQueue(upcoming, queueKeys, queueActions, onSkipTo, close, Modifier.fillMaxSize(), queueTail)
+                else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { tailTop() }
             }
             posterControls()
+            // Up next sits under the controls, where the thumb already is.
+            if (panel == "") {
+                Spacer(Modifier.height(12.dp))
+                UpNextCard(upcoming.firstOrNull()?.value ?: state.queue.firstOrNull()?.takeIf { repeatAll && state.queue.size > 1 },
+                    upcoming.size, queueNote, verticalSwipe(onUp = open), open)
+            }
             Spacer(Modifier.height(12.dp))
         } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = gutter, end = gutter, top = 10.dp, bottom = 32.dp)) {
             item(key = "player") { playerBlock() }
             queueItems()
         }
     }
-    }
-}
-
-/** Under Hum's big cover: a card with the next song. Tapping it opens Up next. */
-@Composable
-private fun NextPeek(next: Track?, onQueue: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val card = Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(16.dp))
-        .background(scheme.onBackground.copy(alpha = .06f))
-    if (next != null) {
-        Row(card.clickable(onClickLabel = "Open Up next", role = Role.Button, onClick = onQueue).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Artwork(next, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), size = 48.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("NEXT", style = MonoSmall, color = scheme.onSurfaceVariant)
-                Text(next.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = scheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(next.artist, fontSize = 13.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-        }
-    }
-}
-
-/**
- * Hum's Up next switch: one wide segment (48dp tall) just above the seek line, so one thumb reaches it.
- * [panel] is "queue" while Up next is open, or "" when the big cover shows.
- */
-@Composable
-private fun PanelSwitch(panel: String, count: Int, reduced: Boolean, modifier: Modifier, onPick: (String) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(scheme.onBackground.copy(alpha = .08f))
-        .padding(3.dp).selectableGroup()) {
-        Segment(if (count > 0) "Up next · $count" else "Up next", panel == "queue", true, reduced, Modifier.weight(1f)) { onPick("queue") }
-    }
-}
-
-@Composable
-private fun Segment(label: String, selected: Boolean, enabled: Boolean, reduced: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val spec = tween<Color>(if (reduced) 0 else QuickMs)
-    val fill by animateColorAsState(if (selected) scheme.onBackground else Color.Transparent, spec, label = "segment fill")
-    val ink by animateColorAsState(when {
-        selected -> scheme.background
-        enabled -> scheme.onBackground
-        else -> scheme.onBackground.copy(alpha = .38f)
-    }, spec, label = "segment ink")
-    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(13.dp)).background(fill)
-        .selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = ink, maxLines = 1)
     }
 }
 
@@ -2781,7 +2749,7 @@ private val privacySection = SettingsSection("Privacy", Glyph.Shield)
 private val aboutSection = SettingsSection("About", Icons.Outlined.Info)
 
 @Composable
-private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccent: (AccentChoice) -> Unit, onLocal: () -> Unit,
+private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccent: (AccentChoice) -> Unit, onPalette: (PaletteChoice) -> Unit, onLocal: () -> Unit,
     onChooseMasters: () -> Unit, onImportFolder: () -> Unit, onExportDownloads: () -> Unit, onClearMasters: () -> Unit, onClearHistory: () -> Unit,
     onConnect: () -> Unit, onWebSignIn: () -> Unit, onDisconnect: () -> Unit, onCancelConnect: () -> Unit,
     onGoogleSignIn: () -> Unit, onGoogleSignOut: () -> Unit, onCancelGoogle: () -> Unit,
@@ -2796,6 +2764,8 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var showChangelog by rememberSaveable { mutableStateOf(false) }
     var showSources by rememberSaveable { mutableStateOf(false) }
+    var showFeedback by rememberSaveable { mutableStateOf(false) }
+    var showRecap by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scroll = rememberScrollState()
     val scheme = MaterialTheme.colorScheme
@@ -2814,6 +2784,14 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
                 Spacer(Modifier.height(10.dp))
                 ThemeSelector(state.theme, state.reducedMotion, onTheme)
                 Spacer(Modifier.height(18.dp))
+                // Palettes belong to Hum; the older looks each have one fixed set of colours.
+                if (state.look == LookChoice.HUM) {
+                    Text("Palette", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text("${state.palette.label} · ${state.palette.mood}", fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant,
+                        minLines = 2, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                    PaletteSelector(state.palette, onPalette)
+                    Spacer(Modifier.height(18.dp))
+                }
                 Text("Accent colour", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 if (state.look != LookChoice.ROOM && state.look != LookChoice.HUM) {
                     // Classic always uses the Signal orange and Soft its raspberry, so there is nothing to choose here.
@@ -2821,12 +2799,12 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
                         else "Soft always uses its raspberry. Choose Listening room to pick an accent colour or take it from the cover.",
                         fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 } else {
-                    Text(if (state.accent == AccentChoice.COVER) "Taken from the artwork of the song that is playing. Berry is used when there is none."
+                    Text(if (state.accent == AccentChoice.COVER) "Taken from the artwork of the song that is playing. The palette’s accent is used when there is none."
                         else "The one strong colour on Play, highlights and the dock.",
                         // Two lines reserved: the Cover text wraps and the swatches below must not jump when it is chosen.
                         fontSize = 12.sp, lineHeight = 17.sp, color = scheme.onSurfaceVariant, minLines = 2,
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-                    AccentSelector(state.accent, onAccent)
+                    AccentSelector(state.accent, state.palette, onAccent)
                 }
             }
         }
@@ -2933,6 +2911,10 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
             CardDivider()
             SettingItem("What’s new", "Changes in each release", Icons.Outlined.Info, onClick = { showChangelog = true })
             CardDivider()
+            SettingItem("Your recap", "Minutes, top songs and artists, made on this phone", Glyph.Sparkle, onClick = { showRecap = true })
+            CardDivider()
+            SettingItem("Send feedback", "Ask for a feature or report a problem. You choose where it goes.", Icons.Outlined.Share, onClick = { showFeedback = true })
+            CardDivider()
             SettingItem("Developer options", "Channel monitor, and live speaker levels on Home and in the player", Glyph.ChannelMonitor,
                 onClick = { onDeveloperOptions(!state.developerOptions) }) {
                 Switch(checked = state.developerOptions, onCheckedChange = onDeveloperOptions,
@@ -2966,6 +2948,8 @@ private fun SettingsScreen(state: MusicState, onTheme: (String) -> Unit, onAccen
         },
         confirmButton = { TextButton(onClick = { showImport = false }) { Text("Close") } },
     )
+    if (showFeedback) FeedbackSheet(onDismiss = { showFeedback = false })
+    if (showRecap) RecapSheet(state.playEvents, state.trackHistory, onDismiss = { showRecap = false })
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("Clear listening history?") },
@@ -3066,7 +3050,7 @@ private fun StatusLine(label: String, ok: Boolean, detail: String) {
  */
 @Composable
 private fun ThemeSelector(theme: String, reduced: Boolean, onTheme: (String) -> Unit) =
-    SlidingSelector(listOf("system" to "Device", "dark" to "Black Cherry", "light" to "Rosewater"),
+    SlidingSelector(listOf("system" to "Device", "dark" to "Dark", "light" to "Light"),
         theme, reduced, { "$it theme" }, Role.Tab, onTheme)
 
 @Composable
@@ -3109,12 +3093,53 @@ private fun SlidingSelector(options: List<Pair<String, String>>, chosen: String,
 }
 
 /**
+ * The palettes, two to a row, each card drawn in its own colours for the mode on screen. A thicker
+ * border and a check mark the chosen one, so the choice never depends on colour alone.
+ */
+@Composable
+private fun PaletteSelector(selected: PaletteChoice, onPalette: (PaletteChoice) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalLook.current.dark
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PaletteChoice.entries.chunked(2).forEach { pair ->
+            // Both cards of a row take the taller one's height, so large text never leaves a ragged grid.
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { choice ->
+                    val colours = choice.colours(dark)
+                    val chosen = choice == selected
+                    Column(Modifier.weight(1f).fillMaxHeight().clip(shape).background(colours.frame)
+                        .border(if (chosen) 2.dp else 1.dp, if (chosen) scheme.onBackground else scheme.outline, shape)
+                        .selectable(chosen, role = Role.RadioButton) { onPalette(choice) }
+                        .semantics { contentDescription = "${choice.label} palette" }
+                        .padding(10.dp)) {
+                        Row(Modifier.fillMaxWidth().height(22.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf(colours.canvas, colours.raise, colours.ink).forEach {
+                                Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(it))
+                            }
+                            Box(Modifier.size(22.dp).clip(CircleShape).background(colours.accent), contentAlignment = Alignment.Center) {
+                                if (chosen) Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = colours.accentInk)
+                            }
+                        }
+                        Text(choice.label, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = colours.ink,
+                            modifier = Modifier.padding(top = 8.dp).clearAndSetSemantics {})
+                        Text(choice.mood, fontSize = 11.sp, lineHeight = 14.sp, color = colours.muted,
+                            modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/**
  * Labelled swatches, one radio target each (48dp wide or more). A ring and a check mark the
  * chosen one, so the choice never depends on colour alone. The cover swatch shows the colour
  * taken from the current artwork once it is in use, and the fixed hues before that.
  */
 @Composable
-private fun AccentSelector(selected: AccentChoice, onAccent: (AccentChoice) -> Unit) {
+private fun AccentSelector(selected: AccentChoice, palette: PaletteChoice, onAccent: (AccentChoice) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val look = LocalLook.current
     val current = LocalAccent.current.accent
@@ -3124,7 +3149,7 @@ private fun AccentSelector(selected: AccentChoice, onAccent: (AccentChoice) -> U
             val chosen = choice == selected
             val colour = when {
                 choice == AccentChoice.COVER -> current.takeIf { chosen }
-                look.hum -> humAccent(choice, look.dark)
+                look.hum -> humAccent(choice, look.dark, palette = palette)
                 else -> fixedAccent(choice, look.dark)
             }
             Column(
@@ -3235,7 +3260,7 @@ private fun MiniPlayer(state: MusicState, onOpen: () -> Unit, onToggle: () -> Un
     val reduced = state.reducedMotion
     val loading = state.resolving || state.buffering
     val i = state.queueIndex
-    val hasNext = i >= 0 && i < state.queue.lastIndex
+    val hasNext = i >= 0 && (i < state.queue.lastIndex || state.repeat == androidx.media3.common.Player.REPEAT_MODE_ALL)
     val dx = remember { mutableFloatStateOf(0f) }
     val dy = remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()

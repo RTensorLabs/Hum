@@ -76,4 +76,29 @@ class SongQueueActionsTest {
             assertEquals(listOf('a', 'b', 'x', 'y').map { song(it).id }, ids(player))
         } finally { old.complete(emptyList()); fresh.complete(emptyList()); scope.cancel(); player.release() }
     }
+    @Test fun shuffleReordersOnlyTheSongsAfterThePlayingOne() {
+        val player = player()
+        try {
+            player.setMediaItems(('a'..'j').map { item(song(it)) })
+            player.seekTo(2, 9_000)
+            SongQueueActions.shuffle(player, kotlin.random.Random(7))
+            val after = ids(player)
+            assertEquals(('a'..'c').map { song(it).id }, after.take(3))
+            assertEquals(('d'..'j').map { song(it).id }.toSet(), after.drop(3).toSet())
+            assertNotEquals(('d'..'j').map { song(it).id }, after.drop(3))
+            assertEquals(2, player.currentMediaItemIndex); assertEquals(9_000L, player.currentPosition)
+        } finally { player.release() }
+    }
+    @Test fun repeatingTheQueueKeepsItAsItIsWhenItWrapsRound() {
+        val player = player(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val requested = mutableListOf<Track>()
+        val radio = RadioQueue(player, scope, { true }, { seed, _ -> requested += seed; listOf(song('x')) }, ::item, { _, _ -> })
+        try {
+            player.setMediaItems(listOf(item(song('b')), item(song('c'), true), item(song('d'), true)))
+            player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+            player.seekTo(0, 0); radio.followCurrent()
+            assertTrue(requested.isEmpty())
+            assertEquals(listOf('b', 'c', 'd').map { song(it).id }, ids(player))
+        } finally { scope.cancel(); player.release() }
+    }
 }

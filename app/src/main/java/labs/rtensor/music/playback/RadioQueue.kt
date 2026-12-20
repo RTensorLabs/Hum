@@ -53,6 +53,8 @@ internal class RadioQueue(
 
     /** A manually selected next song must seed its own radio, rather than inherit the old song's tail. */
     fun followCurrent() {
+        // Repeating the whole queue keeps it as it is: wrapping round must not drop or add songs.
+        if (player.repeatMode == Player.REPEAT_MODE_ALL) return
         val current = player.currentMediaItem
         val seed = track(current)
         if (seed != null && current?.mediaMetadata?.extras?.getString(GENERATED) == null) {
