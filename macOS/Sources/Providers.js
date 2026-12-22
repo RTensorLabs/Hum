@@ -261,8 +261,9 @@ function settingsPage() {
     <div class="scard">${pages[settingsSection]()}</div>`;
 }
 
-const artworkHosts = ["img.youtube.com", "www.gstatic.com", "i.scdn.co", "image-cdn-ak.spotifycdn.com", "mosaic.scdn.co",
-  "image-cdn-fa.spotifycdn.com"];
+const artworkHosts = ["img.youtube.com", "www.gstatic.com"];
+// Spotify serves mixes, charts and collages from many subdomains; the catalogue bridge accepts the same two domains.
+const spotifyArtwork = /\.(?:scdn\.co|spotifycdn\.com)$/;
 const googleArtwork = /^(?:(?:lh\d|yt\d)\.googleusercontent\.com|yt\d\.ggpht\.com)$/;
 const ytimgArtwork = /^(?:i\d?\.ytimg\.com|img\.youtube\.com)$/;
 
@@ -270,7 +271,7 @@ function providerArtwork(value) {
   try {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password &&
-      (artworkHosts.includes(url.hostname) || googleArtwork.test(url.hostname) || ytimgArtwork.test(url.hostname)
+      (artworkHosts.includes(url.hostname) || spotifyArtwork.test(url.hostname) || googleArtwork.test(url.hostname) || ytimgArtwork.test(url.hostname)
         // Generated covers such as Replay Mix's collage ("/image/mixart?r=…").
         || url.hostname === "music.youtube.com" && url.pathname.startsWith("/image/"))
       ? url.href : "";
@@ -311,8 +312,7 @@ function artImg(value, px, lazy = true) {
   return `<img src="${esc(src)}"${src !== original ? ` data-fallback="${esc(original)}"` : ""} alt=""${lazy ? ' loading="lazy"' : ""} decoding="async" referrerpolicy="no-referrer">`;
 }
 
-document.addEventListener("error", event => {
-  const image = event.target;
+function artworkFailed(image) {
   if (!(image instanceof HTMLImageElement) || !image.closest(".album-art, .cov, #nArt, .room-art, .art")) return;
   if (image.dataset.fallback) {
     const fallback = image.dataset.fallback;
@@ -323,6 +323,13 @@ document.addEventListener("error", event => {
     image.insertAdjacentHTML("afterend", I.note);
     image.remove();
   }
+}
+document.addEventListener("error", event => artworkFailed(event.target), true);
+// YouTube answers a rendition it doesn't have with a small grey 120x90 picture instead of an error.
+document.addEventListener("load", event => {
+  const image = event.target;
+  if (image.naturalWidth === 120 && image.naturalHeight === 90
+    && /^https:\/\/(?:i\d?\.ytimg|img\.youtube)\.com\/.*\/(?:mqdefault|hqdefault|sddefault|hq720|maxresdefault)\.(?:jpg|webp)/.test(image.src)) artworkFailed(image);
 }, true);
 
 function onlineEntry(provider, item) {
