@@ -401,6 +401,7 @@ const youtubeShelves = {
   recent: {method: "browse", args: {id: "FEmusic_history"}}
 };
 const spotifyShelves = {albums: "albums", songs: "tracks", saved: "tracks"};
+const spotifyShelfNames = {albums: "Your albums", songs: "Liked songs", saved: "Liked songs"};
 const playedOnline = (preferences.playedOnline || []).filter(item => item && typeof item.id === "string");
 
 function feedKey(source, which) {
@@ -415,7 +416,8 @@ function libraryEntry(source, which) {
   const entry = feedPages.get(source + ":" + feedKey(source, which));
   if (source !== "spotify" || !accountViews.includes(which) || !entry?.result) return entry;
   const rows = (entry.result.sections || []).filter(row => row.key === spotifyShelves[which]);
-  return {...entry, result: {...entry.result, sections: rows, unavailable: []}};
+  const unavailable = (entry.result.unavailable || []).filter(name => name === spotifyShelfNames[which]);
+  return {...entry, result: {...entry.result, sections: rows, unavailable}};
 }
 
 function rememberOnline(item) {
@@ -784,6 +786,7 @@ function onlinePage(which, label) {
   if (entry?.result) {
     const result = ["home", "discover"].includes(which) ? withPersonalRows(which, entry.result) : entry.result;
     contents = source === "spotify" && which === "artists" ? blank("Spotify doesn't share followed artists with Hum yet.")
+      : !result.sections?.length && result.unavailable?.length ? ""
       : !result.sections?.length && empty ? blank(empty) : providerSections(source, result);
     if (entry.result.unavailable?.length) contents += blank("Spotify couldn't load: " + entry.result.unavailable.join(", ") + ".")
       + button("reloadOnline", "Refresh Library", "", `data-id="${which}"`);
@@ -820,6 +823,7 @@ async function loadFeed(which, refresh = false, more = false) {
   if (previous && !stale && (!refresh || previous.loading)) return;
   const quiet = stale && !refresh;
   const request = {loading: true, result: more || quiet ? previous?.result : null};
+  let shown = request, failure = "";
   feedPages.set(key, request);
   if (refresh) renderPage();
   try {
@@ -854,12 +858,16 @@ async function loadFeed(which, refresh = false, more = false) {
     request.result = result;
     request.at = Date.now();
   } catch (error) {
-    if (quiet) { feedPages.set(key, previous); return; }
-    request.error = error.message;
+    // The loaded page stays, unless the account was disconnected meanwhile.
+    if (quiet && feedPages.get(key) === request) { feedPages.set(key, previous); shown = previous; failure = error.message; }
+    else request.error = error.message;
   } finally {
     request.loading = false;
     const showing = view === (which === "library" ? "onlineLibrary" : which) || feedKey(source, view) === which;
-    if (feedPages.get(key) === request && onlineSource() === source && showing) renderPage();
+    if (feedPages.get(key) === shown && onlineSource() === source && showing) {
+      renderPage();
+      if (failure) notify(failure);
+    }
   }
 }
 
@@ -1531,5 +1539,5 @@ playerBar();
 // Sign-ins are kept by the Mac between launches; show them as connected again without a prompt.
 post("checkAppleMusic", {silent: true});
 for (const provider of new Set([...(preferences.linked || []), onlineSource()])) {
-  if (providerNames[provider]) accountAction(provider, "verifyProvider", true);
+  if (provider !== "local" && providerNames[provider]) accountAction(provider, "verifyProvider", true);
 }
