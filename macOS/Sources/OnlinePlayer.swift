@@ -23,7 +23,8 @@ final class OnlinePlayer {
     private var deadline: Task<Void, Never>?
     private var rejectedPaths: [String] = []
     private var path: String?
-    private var wantsPlayback = false
+    private(set) var wantsPlayback = false
+    var isPlaying: Bool { player.timeControlStatus == .playing }
     private var started = false
     private var soughtBeforeStart = false
     private var error: String?
@@ -118,7 +119,7 @@ final class OnlinePlayer {
         let duration = self.duration ?? 0
         return ["videoId": videoID as Any? ?? NSNull(), "position": position,
                 "duration": duration.isFinite ? max(0, duration) : 0,
-                "playing": player.timeControlStatus == .playing, "loading": wantsPlayback && player.timeControlStatus != .playing,
+                "playing": isPlaying, "loading": wantsPlayback && !isPlaying,
                 "error": error as Any? ?? NSNull()]
     }
 

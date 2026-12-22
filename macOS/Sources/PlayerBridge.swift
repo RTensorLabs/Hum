@@ -20,6 +20,9 @@ final class PlayerBridge: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     var pageLoaded: (() -> Void)?
     /// Positions are only sent while someone can see them.
     var onScreen: () -> Bool = { true }
+    /// Something about playback changed; the iPhone app keeps itself awake between songs with these.
+    var playbackChanged: (() -> Void)?
+    var songEnded: (() -> Void)?
     /// More players' positions for the clock.
     var morePositions: () -> [String: Any] = { [:] }
 
@@ -31,8 +34,12 @@ final class PlayerBridge: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         online.didChange = { [weak self] in
             guard let self else { return }
             self.send("onlinePlayback", self.online.snapshot())
+            self.playbackChanged?()
         }
-        online.didEnd = { [weak self] id in self?.send("onlineEnded", ["videoId": id]) }
+        online.didEnd = { [weak self] id in
+            self?.songEnded?()
+            self?.send("onlineEnded", ["videoId": id])
+        }
         providers.reply = { [weak self] id, result in self?.send("providerReply", ["id": id, "result": result]) }
         providers.youtubeMetadata = { [weak self] metadata in
             if let id = metadata["videoId"] as? String, let ms = metadata["durationMs"] as? Double {
@@ -45,6 +52,8 @@ final class PlayerBridge: NSObject, WKNavigationDelegate, WKScriptMessageHandler
             self?.send("providerSignInProblem", ["provider": name, "message": message])
         }
         nowPlaying.command = { [weak self] name, position in
+            // The page's clock stands still while Hum is out of sight, and Previous depends on it.
+            self?.publishPosition()
             self?.send("remote", ["command": name, "position": position as Any? ?? NSNull()])
         }
     }

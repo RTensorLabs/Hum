@@ -61,7 +61,7 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
     private var currentID: String?
     private var queue: [String] = []
     private var history: [String] = []
-    private var isPlaying: Bool = false
+    private(set) var isPlaying: Bool = false
     private var volume: Double = LocalPlayer.defaultVolume
     private var error: String?
     private var surroundMode: SurroundMode = .downmix
