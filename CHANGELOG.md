@@ -2,6 +2,26 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.21 (versionCode 65)
+
+### Fixed
+- Spotify: Home, liked songs, playlists, albums, radio and search load again after signing in. Spotify changed its web player and Hum could no longer read it.
+- Spotify: every song in an album shows the album’s cover.
+- The player’s colour runs to the top of the screen in your palette, with no band of a different colour behind “Now playing”.
+- The Up next card no longer collapses on short phones.
+- Cards show their edges in light mode: Settings groups, History tiles and the recap were the colour of the page.
+- The Cobalt, Moss and Oxblood accents are readable in dark mode.
+- The History tiles show “this week” in full, and one minute reads “1 minute”.
+- Cancelling a download stops it, and downloading the same song again works.
+- After 100 songs have played, autoplay continues and songs can still be added to the queue.
+- History no longer crashes when two days share a label, and “Yesterday” is the day before today.
+- Playlist files: a “%” in a file name is read as written, a name in a playlist means the file beside it first, and an XSPF playlist with markup inside a title imports.
+- Changing or clearing the lossless folder keeps saved songs from that folder playable.
+
+### Security
+- Another app on the phone can no longer pose as Hum to control playback or read the library.
+- A crafted CSV playlist can no longer tie up an import for minutes.
+
 ## 0.4.0-beta.20 (versionCode 64)
 
 ### New
