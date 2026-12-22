@@ -4,6 +4,7 @@ import labs.rtensor.music.data.PlayEvent
 import labs.rtensor.music.data.Recap
 import labs.rtensor.music.data.RecapPeriod
 import labs.rtensor.music.data.Track
+import labs.rtensor.music.ui.nounFor
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -13,6 +14,14 @@ class RecapTest {
     private fun song(id: String, artist: String) = Track("yt:${id.repeat(11)}", "Song $id", artist, "https://www.youtube.com/watch?v=${id.repeat(11)}")
     private fun play(track: Track, daysAgo: Int, minutes: Int = 3, skipped: Boolean = false) =
         PlayEvent(track, now - daysAgo * day, minutes * 60_000L, skipped)
+
+    @Test fun aCountOfOneTakesTheSingular() {
+        assertEquals("minute", nounFor(1, "minute"))
+        assertEquals("minutes", nounFor(0, "minute"))
+        assertEquals("minutes", nounFor(2, "minute"))
+        assertEquals("play", nounFor(1, "play"))
+        assertEquals("artists", nounFor(21, "artist"))
+    }
 
     @Test fun countsOnlyListenedSongsInsideThePeriodAndRanksThem() {
         val a = song("a", "Asha, Bela"); val b = song("b", "Bela"); val c = song("c", "Chitra")

@@ -63,4 +63,15 @@ class LibraryHistoryUiTest {
             assertFalse("$label is cut off", layouts.single().hasVisualOverflow)
         }
     }
+
+    @Test fun oneOfAnythingIsWrittenInTheSingular() {
+        val event = PlayEvent(local, System.currentTimeMillis(), 90_000, false)
+        compose.setContent { MusicApp(MusicState(playEvents = listOf(event), history = listOf(local), reducedMotion = true), initialPage = "library") }
+        compose.onNodeWithText("History").performClick()
+        compose.onNodeWithText("minute this week").assertExists()
+        compose.onNodeWithText("play this week").assertExists()
+        compose.onNodeWithText("See your recap").performClick()
+        compose.onNodeWithText("minute of music").assertExists()
+        compose.onNodeWithText("1 play · 1 song · 1 artist").assertExists()
+    }
 }

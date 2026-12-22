@@ -1718,8 +1718,8 @@ private fun HistoryList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
         item(key = "stats") {
             // The labels wrap, and the three tiles share the height of the tallest.
             Row(Modifier.fillMaxWidth().padding(bottom = 14.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("${stats.minutesThisWeek}", "minutes this week", Modifier.weight(1f).fillMaxHeight())
-                StatTile("${stats.playsThisWeek}", "plays this week", Modifier.weight(1f).fillMaxHeight())
+                StatTile("${stats.minutesThisWeek}", "${nounFor(stats.minutesThisWeek, "minute")} this week", Modifier.weight(1f).fillMaxHeight())
+                StatTile("${stats.playsThisWeek}", "${nounFor(stats.playsThisWeek.toLong(), "play")} this week", Modifier.weight(1f).fillMaxHeight())
                 StatTile(stats.topArtist ?: "—", "top artist", Modifier.weight(1.3f).fillMaxHeight(), small = true)
             }
         }

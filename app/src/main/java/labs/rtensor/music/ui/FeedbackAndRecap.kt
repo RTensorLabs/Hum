@@ -100,6 +100,9 @@ internal fun FeedbackSheet(onDismiss: () -> Unit) {
     }
 }
 
+/** [noun] as it reads after [count]: one minute, but no minutes and two minutes. */
+internal fun nounFor(count: Long, noun: String): String = if (count == 1L) noun else "${noun}s"
+
 /** Your listening recap: a card made on the phone from its own history, ready to share as a picture. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -167,9 +170,9 @@ private fun RecapCard(recap: Recap, period: RecapPeriod, modifier: Modifier) {
         }
         Spacer(Modifier.height(12.dp))
         Text("${recap.minutes}", fontFamily = HumDisplay, fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.ExtraBold, color = scheme.primary)
-        Text("minutes of music", fontSize = 14.sp, color = scheme.onSurface)
+        Text("${nounFor(recap.minutes, "minute")} of music", fontSize = 14.sp, color = scheme.onSurface)
         Text(listOf(recap.plays to "play", recap.songs to "song", recap.artists to "artist")
-            .joinToString(" · ") { (count, word) -> "$count $word${if (count == 1) "" else "s"}" },
+            .joinToString(" · ") { (count, word) -> "$count ${nounFor(count.toLong(), word)}" },
             fontSize = 12.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         Text("Top songs", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = scheme.primary, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
         recap.topSongs.forEachIndexed { index, (track, plays) ->
