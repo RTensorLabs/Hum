@@ -1252,6 +1252,7 @@ function openCollection(item, radio = false) {
   const request = {item, origin, query: $("q").value, radio, result: null};
   collection = request;
   view = "onlineCollection";
+  queuePanel();
   renderPage();
   $("scroll").scrollTop = 0;
   loadCollection(request);
@@ -1287,6 +1288,8 @@ function roomPage() {
   const now = roomTrack();
   roomKey = now?.key || null;
   if (!now) return title("Listening Room") + blank("Play a song to open the Listening Room.");
+  // The song may not be on any list that is still on screen; its menu needs it here.
+  if (onlineNow) onlineItems.set(onlineNow.key, onlineNow.item);
   const saveButton = now.track ? `<button class="heart" data-do="save" data-id="${esc(now.track.id)}" aria-pressed="${saved.has(now.track.id)}"
       aria-label="Save song">${saved.has(now.track.id) ? I.heartF : I.heart}</button>` : "";
   const moreButton = now.item && playable(now.item) ? `<button class="ib" data-do="onlineMenu" data-id="${esc(onlineNow.key)}" aria-label="More options" aria-haspopup="menu">${I.more}</button>`
