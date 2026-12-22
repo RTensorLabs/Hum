@@ -7,6 +7,8 @@ Build from the repository root on a Mac with the Xcode Command Line Tools:
 open macOS/build/Hum.app
 ```
 
+The page scripts have tests that run without Xcode: `node --test macOS/test/`.
+
 The build targets macOS 13 or later and produces a locally signed app for the build Mac’s architecture. Its AppKit window hosts the interface from the approved Hum layout, with playback handled by AVFoundation.
 
 Use **File → Import Audio** (⌘O) to add music. Hum copies the selected files into `~/Library/Application Support/Hum/LocalLibrary`. Home and Discover use the imported library.

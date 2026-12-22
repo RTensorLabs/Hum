@@ -453,7 +453,7 @@ function playbackTimeline() {
   if (onlineNow?.useAppleMusic && appleMusicPlayback.videoId) {
     return {...appleMusicPlayback, seekAction: "seekAppleMusic"};
   }
-  if (onlineNow) return {...onlinePlayback, duration: onlineDuration(), seekAction: "seekOnline"};
+  if (onlineNow) return {...onlinePlayback, duration: onlineDuration(), seekAction: onlineNow.localID ? "seek" : "seekOnline"};
   return {duration: tracks.get(state.currentID)?.duration || 0, position: state.position, playing: state.playing, seekAction: "seek"};
 }
 
@@ -617,6 +617,9 @@ window.humUI = {
     const refreshQueue = refresh || state.queue.join() !== snapshot.queue.join();
     state = {...state, ...snapshot};
     if (snapshot.tracks) rebuildCatalogue();
+    if (onlineNow?.localID && (state.currentID === onlineNow.localID || state.error)) {
+      onlinePlayback = {...onlinePlayback, playing: state.playing, position: state.position, loading: false, error: state.error};
+    }
     if (refresh) {
       if (rememberHistory() && state.playing && state.currentID && recent[0] !== state.currentID) {
         recent = [state.currentID, ...recent.filter(id => id !== state.currentID)].slice(0, 50);
@@ -632,6 +635,7 @@ window.humUI = {
   tick({position, onlinePosition, appleMusicPosition}) {
     state.position = position;
     if (onlinePlayback.videoId) onlinePlayback.position = onlinePosition || 0;
+    else if (onlineNow?.localID) onlinePlayback.position = position;
     if (appleMusicPlayback.videoId) appleMusicPlayback.position = appleMusicPosition || 0;
     drawWave();
   }

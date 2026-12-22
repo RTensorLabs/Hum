@@ -261,8 +261,9 @@ function settingsPage() {
     <div class="scard">${pages[settingsSection]()}</div>`;
 }
 
-const artworkHosts = ["img.youtube.com", "www.gstatic.com", "i.scdn.co", "image-cdn-ak.spotifycdn.com", "mosaic.scdn.co",
-  "image-cdn-fa.spotifycdn.com"];
+const artworkHosts = ["img.youtube.com", "www.gstatic.com"];
+// Spotify serves mixes, charts and collages from many subdomains; the catalogue bridge accepts the same two domains.
+const spotifyArtwork = /\.(?:scdn\.co|spotifycdn\.com)$/;
 const googleArtwork = /^(?:(?:lh\d|yt\d)\.googleusercontent\.com|yt\d\.ggpht\.com)$/;
 const ytimgArtwork = /^(?:i\d?\.ytimg\.com|img\.youtube\.com)$/;
 
@@ -270,7 +271,7 @@ function providerArtwork(value) {
   try {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password &&
-      (artworkHosts.includes(url.hostname) || googleArtwork.test(url.hostname) || ytimgArtwork.test(url.hostname)
+      (artworkHosts.includes(url.hostname) || spotifyArtwork.test(url.hostname) || googleArtwork.test(url.hostname) || ytimgArtwork.test(url.hostname)
         // Generated covers such as Replay Mix's collage ("/image/mixart?r=…").
         || url.hostname === "music.youtube.com" && url.pathname.startsWith("/image/"))
       ? url.href : "";
@@ -311,8 +312,7 @@ function artImg(value, px, lazy = true) {
   return `<img src="${esc(src)}"${src !== original ? ` data-fallback="${esc(original)}"` : ""} alt=""${lazy ? ' loading="lazy"' : ""} decoding="async" referrerpolicy="no-referrer">`;
 }
 
-document.addEventListener("error", event => {
-  const image = event.target;
+function artworkFailed(image) {
   if (!(image instanceof HTMLImageElement) || !image.closest(".album-art, .cov, #nArt, .room-art, .art")) return;
   if (image.dataset.fallback) {
     const fallback = image.dataset.fallback;
@@ -323,6 +323,13 @@ document.addEventListener("error", event => {
     image.insertAdjacentHTML("afterend", I.note);
     image.remove();
   }
+}
+document.addEventListener("error", event => artworkFailed(event.target), true);
+// YouTube answers a rendition it doesn't have with a small grey 120x90 picture instead of an error.
+document.addEventListener("load", event => {
+  const image = event.target;
+  if (image.naturalWidth === 120 && image.naturalHeight === 90
+    && /^https:\/\/(?:i\d?\.ytimg|img\.youtube)\.com\/.*\/(?:mqdefault|hqdefault|sddefault|hq720|maxresdefault)\.(?:jpg|webp)/.test(image.src)) artworkFailed(image);
 }, true);
 
 function onlineEntry(provider, item) {
@@ -394,6 +401,7 @@ const youtubeShelves = {
   recent: {method: "browse", args: {id: "FEmusic_history"}}
 };
 const spotifyShelves = {albums: "albums", songs: "tracks", saved: "tracks"};
+const spotifyShelfNames = {albums: "Your albums", songs: "Liked songs", saved: "Liked songs"};
 const playedOnline = (preferences.playedOnline || []).filter(item => item && typeof item.id === "string");
 
 function feedKey(source, which) {
@@ -408,7 +416,8 @@ function libraryEntry(source, which) {
   const entry = feedPages.get(source + ":" + feedKey(source, which));
   if (source !== "spotify" || !accountViews.includes(which) || !entry?.result) return entry;
   const rows = (entry.result.sections || []).filter(row => row.key === spotifyShelves[which]);
-  return {...entry, result: {...entry.result, sections: rows, unavailable: []}};
+  const unavailable = (entry.result.unavailable || []).filter(name => name === spotifyShelfNames[which]);
+  return {...entry, result: {...entry.result, sections: rows, unavailable}};
 }
 
 function rememberOnline(item) {
@@ -718,18 +727,31 @@ const emptyMessages = {
 // so a playlist made on another device shows up without a relaunch; the old list stays on screen meanwhile.
 const accountPlaylists = new Map();
 
-function loadAccountPlaylists(source, refresh = false) {
+async function loadAccountPlaylists(source, refresh = false) {
   const previous = accountPlaylists.get(source);
   if (source === "local" || (previous && !refresh) || previous?.loading) return;
   const entry = {loading: true, items: previous?.items || [], at: Date.now()};
   accountPlaylists.set(source, entry);
-  providerRequest(source, "playlists", {}).then(result => {
-    entry.items = (result.playlists || result.items || []).map(item => ({...item, kind: "playlist"}));
-    delete entry.error;
-  }).catch(error => { entry.error = error.message; }).finally(() => {
+  const show = () => { if (accountPlaylists.get(source) === entry && onlineSource() === source) sidebar(); };
+  const loaded = new Map();
+  try {
+    // Spotify answers 50 at a time.
+    for (let page = 0, offset = 0; page < 20; page++) {
+      const result = await providerRequest(source, "playlists", offset ? {offset} : {});
+      if (accountPlaylists.get(source) !== entry) return;
+      for (const item of result.playlists || result.items || []) loaded.set(item.id, {...item, kind: "playlist"});
+      if (!(result.nextOffset > offset)) break;
+      offset = result.nextOffset;
+      if (loaded.size > entry.items.length) { entry.items = [...loaded.values()]; show(); }
+    }
+    entry.items = [...loaded.values()];
+  } catch (error) {
+    entry.error = error.message;
+    if (loaded.size > entry.items.length) entry.items = [...loaded.values()];
+  } finally {
     entry.loading = false;
-    if (accountPlaylists.get(source) === entry && onlineSource() === source) sidebar();
-  });
+    show();
+  }
 }
 
 window.addEventListener("focus", () => {
@@ -749,7 +771,9 @@ function playlistNav() {
     return `<button class="nav" data-do="openOnlineItem" data-id="${esc(key)}" ${current ? 'aria-current="page"' : ""}>
       ${I.note}<span class="t ell">${esc(item.title)}</span></button>`;
   }).join("");
-  const note = entry?.loading && !rows ? '<p class="nav-note">Loading…</p>' : entry?.error && !rows ? '<p class="nav-note">Sign in to see playlists.</p>' : "";
+  const linked = accounts.get(source)?.startsWith("Connected") || preferences.linked?.includes(source);
+  const note = rows ? "" : `<p class="nav-note" role="status">${entry?.loading ? "Loading…" : !linked ? "Sign in to see playlists."
+    : entry?.error ? esc(entry.error) + ' <button class="link" data-do="reloadPlaylists">Retry</button>' : "No playlists yet"}</p>`;
   return rows + note + (source === "youtube" ? `<button class="nav" data-do="newYouTubePlaylist">${I.plus}New Playlist</button>` : "");
 }
 
@@ -762,6 +786,7 @@ function onlinePage(which, label) {
   if (entry?.result) {
     const result = ["home", "discover"].includes(which) ? withPersonalRows(which, entry.result) : entry.result;
     contents = source === "spotify" && which === "artists" ? blank("Spotify doesn't share followed artists with Hum yet.")
+      : !result.sections?.length && result.unavailable?.length ? ""
       : !result.sections?.length && empty ? blank(empty) : providerSections(source, result);
     if (entry.result.unavailable?.length) contents += blank("Spotify couldn't load: " + entry.result.unavailable.join(", ") + ".")
       + button("reloadOnline", "Refresh Library", "", `data-id="${which}"`);
@@ -798,6 +823,7 @@ async function loadFeed(which, refresh = false, more = false) {
   if (previous && !stale && (!refresh || previous.loading)) return;
   const quiet = stale && !refresh;
   const request = {loading: true, result: more || quiet ? previous?.result : null};
+  let shown = request, failure = "";
   feedPages.set(key, request);
   if (refresh) renderPage();
   try {
@@ -832,12 +858,16 @@ async function loadFeed(which, refresh = false, more = false) {
     request.result = result;
     request.at = Date.now();
   } catch (error) {
-    if (quiet) { feedPages.set(key, previous); return; }
-    request.error = error.message;
+    // The loaded page stays, unless the account was disconnected meanwhile.
+    if (quiet && feedPages.get(key) === request) { feedPages.set(key, previous); shown = previous; failure = error.message; }
+    else request.error = error.message;
   } finally {
     request.loading = false;
     const showing = view === (which === "library" ? "onlineLibrary" : which) || feedKey(source, view) === which;
-    if (feedPages.get(key) === request && onlineSource() === source && showing) renderPage();
+    if (feedPages.get(key) === shown && onlineSource() === source && showing) {
+      renderPage();
+      if (failure) notify(failure);
+    }
   }
 }
 
@@ -1003,15 +1033,20 @@ function openOnlineItem(key, element) {
   if (!playable(item)) { openCollection(item); return; }
   if (onlineNow?.key === key) { toggleOnlineSelection(); return; }
   const rows = [...(element?.closest(".provider-list")?.querySelectorAll("[data-q]") || [])]
-    .map(row => onlineItems.get(row.dataset.id)).filter(playable);
-  onlineQueue = rows.length ? rows : [item];
-  onlineIndex = onlineQueue.indexOf(item);
+    .filter(row => playable(onlineItems.get(row.dataset.id)));
+  // A playlist can hold the same song twice: start from the row that was clicked.
+  const clicked = element?.closest(".row, .tile")?.querySelector("[data-q]");
+  onlineQueue = rows.length ? rows.map(row => onlineItems.get(row.dataset.id)) : [item];
+  onlineIndex = rows.includes(clicked) ? rows.indexOf(clicked) : onlineQueue.indexOf(item);
   autoplay.tried.clear();
   startOnlineItem(item);
 }
 
 async function startOnlineItem(item) {
   recordPlay(onlineNow);
+  // The Mac's own copy of the last song stops now, not when the next one has loaded.
+  if (onlineNow?.localID && state.playing) post("toggle");
+  autoplay.waiting = false;
   const selection = {item, key: item.provider + ":" + item.id};
   onlineNow = selection;
   onlinePlayback = {videoId: null, duration: 0, loading: true, position: 0};
@@ -1028,7 +1063,12 @@ async function startOnlineItem(item) {
     if (!id) {
       post("stopOnline");
       const local = state.tracks.find(track => sameRecording(item, {...track, durationMs: track.duration * 1000}));
-      if (local) { post("play", {id: local.id}); return; }
+      if (local) {
+        selection.localID = local.id;
+        rememberOnline(item);
+        post("playMatch", {id: local.id});
+        return;
+      }
       id = recordingMatches.get(item.id);
       if (!id) {
         const result = await providerRequest("youtube", "search-songs", {query: (item.title + " " + item.artist).slice(0, 400)});
@@ -1080,7 +1120,10 @@ function resetOnlineSelection() {
 }
 
 function toggleOnlineSelection() {
-  if (onlineNow?.useAppleMusic && appleMusicPlayback.videoId) {
+  autoplay.waiting = false;
+  if (onlineNow?.localID && !onlinePlayback.error) {
+    post("toggle");
+  } else if (onlineNow?.useAppleMusic && appleMusicPlayback.videoId) {
     post("toggleAppleMusic");
   } else if (onlineNow?.videoId) {
     post("toggleOnline");
@@ -1090,7 +1133,8 @@ function toggleOnlineSelection() {
 }
 
 function stepOnline(step) {
-  if (step === -1 && onlinePlayback.position > 3) { post("seekOnline", {value: 0}); return; }
+  const {position, seekAction} = playbackTimeline();
+  if (step === -1 && position > 3) { post(seekAction, {value: 0}); return; }
   const index = onlineIndex + step;
   if (!onlineQueue[index]) return;
   onlineIndex = index;
@@ -1098,6 +1142,7 @@ function stepOnline(step) {
 }
 
 function onlineCatalogueDuration() {
+  if (onlineNow?.localID) return tracks.get(onlineNow.localID)?.duration || 0;
   return youtubeDurations.get(onlineNow?.videoId) || (onlineNow?.item.durationMs || 0) / 1000;
 }
 
@@ -1153,8 +1198,8 @@ function renderOnlinePlayer() {
   $("nArtist").textContent = error || (loading ? "Loading audio…" : item.artist || "");
   $("nArtist").title = error || item.artist || "";
   $("localSource").hidden = false;
-  $("localSource").textContent = providerNames.youtube;
-  $("localSource").title = "Audio from YouTube Music";
+  $("localSource").textContent = onlineNow.localID ? providerNames.local : providerNames.youtube;
+  $("localSource").title = onlineNow.localID ? "Audio from your imported music" : "Audio from YouTube Music";
   $("nSrc").hidden = true;
   $("nLove").hidden = true;
   $("pp").disabled = loading && !onlineNow.videoId;
@@ -1200,12 +1245,14 @@ window.humUI.youtubeMetadata = ({videoId, durationMs}) => {
   if (onlineNow?.videoId === videoId) playerBar();
 };
 window.humUI.onlineEnded = ({videoId}) => onlineFinished(videoId, false);
+window.humUI.localEnded = ({id}) => { if (onlineNow?.localID === id) stepOnline(1); };
 
 function openCollection(item, radio = false) {
   const origin = view === "onlineCollection" ? collection?.origin || "home" : view;
   const request = {item, origin, query: $("q").value, radio, result: null};
   collection = request;
   view = "onlineCollection";
+  queuePanel();
   renderPage();
   $("scroll").scrollTop = 0;
   loadCollection(request);
@@ -1223,7 +1270,8 @@ function roomTrack() {
     const duration = onlineCatalogueDuration() || (playback.source === "preview" ? 0 : playback.duration || 0);
     return {key: onlineNow.key + ":" + (onlineNow.videoId || ""), title: item.title, artist: item.artist || "", item,
       art: image || I.note,
-      source: item.provider === "spotify" ? "Spotify pick · audio from YouTube Music" : "YouTube Music",
+      source: onlineNow.localID ? "Spotify pick · audio from this Mac"
+        : item.provider === "spotify" ? "Spotify pick · audio from YouTube Music" : "YouTube Music",
       playing: playback.playing || playback.loading, videoId: onlineNow.videoId || videoID(item),
       seconds: Math.round(duration)};
   }
@@ -1240,6 +1288,8 @@ function roomPage() {
   const now = roomTrack();
   roomKey = now?.key || null;
   if (!now) return title("Listening Room") + blank("Play a song to open the Listening Room.");
+  // The song may not be on any list that is still on screen; its menu needs it here.
+  if (onlineNow) onlineItems.set(onlineNow.key, onlineNow.item);
   const saveButton = now.track ? `<button class="heart" data-do="save" data-id="${esc(now.track.id)}" aria-pressed="${saved.has(now.track.id)}"
       aria-label="Save song">${saved.has(now.track.id) ? I.heartF : I.heart}</button>` : "";
   const moreButton = now.item && playable(now.item) ? `<button class="ib" data-do="onlineMenu" data-id="${esc(onlineNow.key)}" aria-label="More options" aria-haspopup="menu">${I.more}</button>`
@@ -1337,7 +1387,7 @@ async function accountAction(provider, action, atLaunch = false) {
     accounts.set(provider, result.name ? "Connected as " + result.name : "Disconnected");
     rememberLinked(provider, Boolean(result.name));
     if (atLaunch) {
-      if (view === "settings") renderPage();
+      if (view === "settings") renderPage(); else sidebar();
       return;
     }
     for (const key of feedPages.keys()) if (key.startsWith(provider + ":")) feedPages.delete(key);
@@ -1402,6 +1452,7 @@ Object.assign(actions, {
     loadAccountPlaylists(onlineSource(), true);
     renderPage();
   },
+  reloadPlaylists: () => { loadAccountPlaylists(onlineSource(), true); sidebar(); },
   openOnlineItem: ({id}, element) => openOnlineItem(id, element),
   playOnlineQueued: ({index}) => {
     index = +index;
@@ -1491,5 +1542,5 @@ playerBar();
 // Sign-ins are kept by the Mac between launches; show them as connected again without a prompt.
 post("checkAppleMusic", {silent: true});
 for (const provider of new Set([...(preferences.linked || []), onlineSource()])) {
-  if (providerNames[provider]) accountAction(provider, "verifyProvider", true);
+  if (provider !== "local" && providerNames[provider]) accountAction(provider, "verifyProvider", true);
 }

@@ -57,6 +57,8 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
     private let libraryDirectory: URL
     private let tracksDirectory: URL
     private let manifestURL: URL
+    /// library.json exists but could not be read. It is set aside, not overwritten, by the next save.
+    private var manifestUnreadable = false
 
     private var tracks: [TrackRecord] = []
     private var currentID: String?
@@ -69,6 +71,9 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
     private var sourceChannels: Int?
 
     private var player: (any TrackPlayback)?
+    /// The song was started for the online queue, which decides what plays after it.
+    private var playsAlone = false
+    var didEnd: ((String) -> Void)?
     private(set) var catalogueRevision = 0
     var position: Double { currentPosition() }
     private var saveTask: Task<Void, Never>?
@@ -140,6 +145,10 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
         queue.insert(contentsOf: remaining.filter { trackIndex(for: $0) != nil }, at: 0)
         if !remaining.isEmpty { scheduleSave() }
         startPlaying(id, recordHistory: true)
+    }
+
+    func playAlone(_ id: String) {
+        startPlaying(id, recordHistory: true, alone: true)
     }
 
     func playQueued(at index: Int) {
@@ -352,7 +361,8 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - Playback Internals
 
-    private func startPlaying(_ id: String, recordHistory: Bool) {
+    private func startPlaying(_ id: String, recordHistory: Bool, alone: Bool = false) {
+        playsAlone = alone
         guard let idx = trackIndex(for: id) else {
             error = "Track not found in library."
             didChange?()
@@ -436,6 +446,14 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
             isPlaying = false
             error = error ?? "Playback ended unexpectedly."
             didChange?()
+            return
+        }
+
+        if playsAlone, let currentID {
+            isPlaying = false
+            currentPlayer.currentTime = 0
+            didChange?()
+            didEnd?(currentID)
             return
         }
 
@@ -781,6 +799,7 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
             self.surroundMode = state.surroundMode ?? .downmix
             self.isPlaying = false
         } catch {
+            manifestUnreadable = true
             self.error = "Failed to load saved library: \(error.localizedDescription)"
         }
     }
@@ -812,6 +831,12 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
         let destinationURL = manifestURL
         do {
             try ensureStorageDirectories()
+            if manifestUnreadable {
+                // Keep the unreadable library so its songs can still be recovered. If it can't be moved, don't save over it.
+                let backup = libraryDirectory.appendingPathComponent("library-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+                if fileManager.fileExists(atPath: destinationURL.path) { try fileManager.moveItem(at: destinationURL, to: backup) }
+                manifestUnreadable = false
+            }
             let data = try JSONEncoder().encode(state)
             try data.write(to: destinationURL, options: .atomic)
         } catch {
