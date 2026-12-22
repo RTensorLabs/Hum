@@ -57,6 +57,8 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
     private let libraryDirectory: URL
     private let tracksDirectory: URL
     private let manifestURL: URL
+    /// library.json exists but could not be read. It is set aside, not overwritten, by the next save.
+    private var manifestUnreadable = false
 
     private var tracks: [TrackRecord] = []
     private var currentID: String?
@@ -797,6 +799,7 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
             self.surroundMode = state.surroundMode ?? .downmix
             self.isPlaying = false
         } catch {
+            manifestUnreadable = true
             self.error = "Failed to load saved library: \(error.localizedDescription)"
         }
     }
@@ -828,6 +831,12 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
         let destinationURL = manifestURL
         do {
             try ensureStorageDirectories()
+            if manifestUnreadable {
+                // Keep the unreadable library so its songs can still be recovered. If it can't be moved, don't save over it.
+                let backup = libraryDirectory.appendingPathComponent("library-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+                if fileManager.fileExists(atPath: destinationURL.path) { try fileManager.moveItem(at: destinationURL, to: backup) }
+                manifestUnreadable = false
+            }
             let data = try JSONEncoder().encode(state)
             try data.write(to: destinationURL, options: .atomic)
         } catch {
