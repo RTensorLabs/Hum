@@ -98,7 +98,7 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func importFolders(_ folders: [URL]) {
+    func importFolders(_ folders: [URL]) {
         // On iPhone a chosen folder can only be read while its access is held, through the last copy.
         let opened = folders.filter { $0.startAccessingSecurityScopedResource() }
         let finish = { opened.forEach { $0.stopAccessingSecurityScopedResource() } }

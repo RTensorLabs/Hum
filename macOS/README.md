@@ -9,6 +9,8 @@ open macOS/build/Hum.app
 
 The build targets macOS 13 or later and produces a locally signed app for the build Mac’s architecture. Its AppKit window hosts the interface from the approved Hum layout, with playback handled by AVFoundation.
 
+Hum for iPhone uses many of these files as they are; `iOS/shared-sources.txt` and `iOS/assemble-web.sh` list them. After changing one, build both apps (`./iOS/build-catalyst.sh` builds the iPhone app on a Mac). Code that needs AppKit goes in `Platform.swift`.
+
 Use **File → Import Audio** (⌘O) to add music. Hum copies the selected files into `~/Library/Application Support/Hum/LocalLibrary`. Home and Discover use the imported library.
 
 When playing a supported local surround file, click **Downmix** beside the track title to compare stereo downmix playback with **Front L/R**. Both modes share the selected renderer’s gain and delay. Hum remembers the selected mode. Mono, stereo, and files without a supported speaker layout use regular AVFoundation playback.
