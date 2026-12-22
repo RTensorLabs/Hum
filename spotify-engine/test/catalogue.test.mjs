@@ -9,7 +9,7 @@ const seed = 'a'.repeat(22), next = 'b'.repeat(22), playlist = 'c'.repeat(22);
 const music = id => ({uri: `spotify:track:${id}`, name: 'Afterimage', artists: {items: [{profile: {name: 'Mira'}}]},
   duration: {totalMilliseconds: 180000}, albumOfTrack: {coverArt: {sources: [
     {url: 'https://i.scdn.co/image/small', width: 64}, {url: 'https://i.scdn.co/image/large', width: 640}]}}});
-function page({anonymous = false, failure = false, origin = 'https://open.spotify.com', topFrame = true, assetFailureOnce = false, missingFlag = false, currentRoot = false, missingUserId = false, meUnauthorized = false, repeatedSongs = false} = {}) {
+function page({anonymous = false, failure = false, origin = 'https://open.spotify.com', topFrame = true, assetFailureOnce = false, missingFlag = false, currentRoot = false, missingUserId = false, meUnauthorized = false, repeatedSongs = false, otherAssets = 0, bundlePadding = 0} = {}) {
   const events = new Map(), calls = [], messages = [], fetches = [];
   const catalogue = {
     home: {data: {home: {sectionContainer: {sections: {items: [
@@ -51,17 +51,18 @@ function page({anonymous = false, failure = false, origin = 'https://open.spotif
   const searchBundle = 'https://open.spotifycdn.com/cdn/build/web-player/xpui-routes-search.test.js';
   const declarations = Buffer.from(JSON.stringify({search: searchBundle})).toString('base64');
   const window = {addEventListener: (name, handler) => events.set(name, handler)}; window.top = topFrame ? window : {};
-  const document = {body: root, scripts: [{src: bundle}], addEventListener: () => {}, querySelectorAll: () => [],
+  const others = Array.from({length: otherAssets}, (_, i) => `https://open.spotifycdn.com/cdn/build/web-player/${1000 + i}.test.js`);
+  const document = {body: root, scripts: [...others, bundle].map(src => ({src})), addEventListener: () => {}, querySelectorAll: () => [],
     getElementById: id => id === 'main' ? root : id === '__CDN_FILE_URLS__' ? {textContent: declarations} : null};
   const fetch = async (url, options) => {
     fetches.push({url, options});
     assert(!url.startsWith('https://api.spotify.com/'), 'The public Web API refuses web-player sign-ins and must not be called');
     if (url.startsWith('https://spclient.wg.spotify.com/inspiredby-mix/')) return {ok: true, json: async () => ({mediaItems: [{uri: `spotify:playlist:${playlist}`}]})};
-    assert(url === bundle || url === searchBundle, 'Only published Spotify build assets may be inspected');
+    assert(url === bundle || url === searchBundle || others.includes(url), 'Only published Spotify build assets may be inspected');
     assert(options.signal instanceof AbortSignal, 'Asset fetches have a bounded abort deadline');
     if (assetFailureOnce && url === bundle) { assetFailureOnce = false; throw Error('temporary unavailable build asset'); }
-    const names = url === searchBundle ? ['searchTracks'] : ['home', 'fetchPlaylistContents', 'getAlbum', 'getTrack', 'fetchLibraryTracks', 'libraryV3', 'profileAttributes'];
-    return {ok: true, headers: {get: () => null}, text: async () => names.map(name => `new Q("${name}","query","${'a'.repeat(64)}")`).join(';')};
+    const names = others.includes(url) ? [] : url === searchBundle ? ['searchTracks'] : ['home', 'fetchPlaylistContents', 'getAlbum', 'getTrack', 'fetchLibraryTracks', 'libraryV3', 'profileAttributes'];
+    return {ok: true, headers: {get: () => null}, text: async () => names.map(name => `new Q("${name}","query","${'a'.repeat(64)}")`).join(';') + (url === bundle ? ' '.repeat(bundlePadding) : '')};
   };
   vm.runInNewContext(script, {window, document, location: {origin}, performance: {getEntriesByType: () => []},
     fetch, URL, setTimeout, clearTimeout, AbortController, Date, atob: value => Buffer.from(value, 'base64').toString('binary')});
@@ -184,4 +185,13 @@ test('account playlist reads use a bounded native offset without following remot
   assert.equal(result.result.items[0].title, 'My library playlist'); assert.equal(result.result.nextOffset, 52);
   assert.equal(JSON.stringify([p.calls.at(-1).variables.limit, p.calls.at(-1).variables.offset, p.calls.at(-1).variables.filters]), JSON.stringify([50, 50, ['Playlists']]));
   assert.equal((await p.request('playlists', {offset: -1})).error, 'BAD_REQUEST');
+});
+test('queries are still found when the player loads more files than are inspected', async () => {
+  const p = page({otherAssets: 40}); const [home, search] = await Promise.all([p.request('home'), p.request('search', {query: 'Afterimage Mira'})]);
+  assert.equal(home.result.sections[0].title, 'Made for you'); assert.equal(search.result.items[0].id, seed);
+  assert(p.fetches.length <= 24);
+});
+test('the main bundle is read even though it is larger than 5 MB', async () => {
+  const p = page({bundlePadding: 6000000});
+  assert.equal((await p.request('home')).result.sections[0].title, 'Made for you');
 });

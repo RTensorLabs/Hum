@@ -105,7 +105,10 @@
     const urls = [...new Set([...Array.from(document.scripts, s => s.src),
       ...performance.getEntriesByType('resource').map(r => r.name),
       ...declared.filter(url => typeof url === 'string' && /xpui-routes-search\./.test(url))])]
-      .filter(url => /^https:\/\/open\.spotifycdn\.com\/cdn\/build\/web-player\/[^?#]+\.js(?:\?.*)?$/.test(url)).slice(0, 24);
+      .filter(url => /^https:\/\/open\.spotifycdn\.com\/cdn\/build\/web-player\/[^?#]+\.js(?:\?.*)?$/.test(url))
+      // The player loads more files than are inspected: its main and search bundles hold the queries, so they go first.
+      .map(url => [/\/(?:web-player|xpui-routes-search)\.[^/]*$/.test(url) ? 0 : 1, url]).sort((a, b) => a[0] - b[0])
+      .map(entry => entry[1]).slice(0, 24);
     let cursor = 0, total = 0;
     const abort = new AbortController(), deadline = setTimeout(() => abort.abort(), 12000);
     try { await Promise.all([0, 1, 2].map(async () => {
@@ -114,11 +117,13 @@
         let text;
         try {
           const response = await fetch(url, {credentials: 'omit', signal: abort.signal});
-          if (!response.ok || Number(response.headers.get('content-length') || 0) > 5000000) continue;
+          if (!response.ok || Number(response.headers.get('content-length') || 0) > 16000000) continue;
           text = await response.text();
         } catch { continue; }
+        // Spotify's main bundle alone is over 5 MB; an oversized file is skipped without stopping the others.
+        if (text.length > 16000000) continue;
         total += text.length;
-        if (text.length > 5000000 || total > 18000000) break;
+        if (total > 48000000) break;
         // Current public web bundles declare persisted operations as constructor arguments.
         for (const match of text.matchAll(/\(\s*["']([A-Za-z][A-Za-z0-9_]*)["']\s*,\s*["']query["']\s*,\s*["']([a-f0-9]{64})["']/g)) {
           operations.set(match[1], match[2]);
