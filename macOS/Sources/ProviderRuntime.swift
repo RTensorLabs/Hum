@@ -271,7 +271,6 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     }
 
     func disconnect(_ provider: String) async {
-        let domain = provider == "spotify" ? "spotify.com" : "youtube.com"
         if provider == "spotify" {
             spotify?.stopLoading()
             spotifyReady = false
@@ -290,8 +289,15 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             resetYouTube()
         }
         let records = await webData.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
-        let matching = records.filter { $0.displayName == domain || $0.displayName.hasSuffix("." + domain) }
+        let matching = records.filter { Self.signInData($0.displayName, spotify: provider == "spotify") }
         await webData.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: matching)
+    }
+
+    /// Sites whose cookies and storage a sign-in leaves behind. YouTube signs in through Google, so removing
+    /// only YouTube's own data would let the next sign-in continue without a password.
+    private static func signInData(_ site: String, spotify: Bool) -> Bool {
+        let domains = spotify ? ["spotify.com", "apple.com", "facebook.com"] : ["youtube.com"] + googleDomains.map { "google." + $0 }
+        return domains.contains { site == $0 || site.hasSuffix("." + $0) }
     }
 
     private func resetYouTube() {
