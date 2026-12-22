@@ -20,7 +20,19 @@ function page({anonymous = false, failure = false, origin = 'https://open.spotif
       unrelated: music('d'.repeat(22))}}},
     getAlbum: {data: {albumUnion: {tracksV2: {totalCount: 1, items: [{track: music(next)}]}}}},
     getTrack: {data: {trackUnion: {...music(next), artists: undefined, firstArtist: {items: [{profile: {name: 'Mira'}}]}, otherArtists: {items: [{profile: {name: 'Guest'}}]}}}},
-    searchTracks: {data: {searchV2: {tracksV2: {items: [{item: {data: music(seed)}}]}}}}
+    searchTracks: {data: {searchV2: {tracksV2: {items: [{item: {data: music(seed)}}]}}}},
+    // The web player wraps library rows as {_uri, data}; a saved song's data carries no uri of its own.
+    fetchLibraryTracks: ({offset}) => ({data: {me: {library: {tracks: {totalCount: 2, pagingInfo: {offset, limit: 30},
+      items: [{addedAt: {isoString: '2026-01-01'}, track: {_uri: `spotify:track:${offset === 0 ? seed : next}`, data: {...music(seed), uri: undefined}}}]}}}}}),
+    libraryV3: ({filters, offset}) => filters[0] === 'Albums'
+      ? {data: {me: null}, errors: [{message: 'Exception while fetching data (/me/libraryV3) : upstream failure'}]}
+      : {data: {me: {libraryV3: {__typename: 'LibraryPage', totalCount: offset + 3, items: [
+        {item: {__typename: 'LibraryFolderResponseWrapper', _uri: 'spotify:user:private-user:folder:abc', data: {name: 'A folder'}}},
+        {item: {__typename: 'PlaylistResponseWrapper', _uri: `spotify:playlist:${playlist}`, data: {__typename: 'Playlist', uri: `spotify:playlist:${playlist}`, name: 'My library playlist',
+          images: {items: [{sources: [{url: 'https://mosaic.scdn.co/640/cover', width: 640}]}]}}}}]}}}},
+    profileAttributes: () => meUnauthorized
+      ? {data: {me: null}, errors: [{message: 'Exception while fetching data (/me) : User is not authorized'}]}
+      : {data: {me: {profile: {username: 'verified-self', name: 'Listener'}}}}
   };
   const registry = new Map();
   registry.set(Symbol('TokenProvider'), {getToken: async () => ({accessToken: 'PRIVATE_BEARER', ...(missingFlag ? {} : {isAnonymous: anonymous})})});
@@ -29,7 +41,8 @@ function page({anonymous = false, failure = false, origin = 'https://open.spotif
     getGraphQLLoader: () => async (definition, variables) => {
       calls.push({definition, variables});
       if (failure) throw Error('PRIVATE_BEARER cookie=SECRET');
-      return catalogue[definition.name];
+      const answer = catalogue[definition.name];
+      return typeof answer === 'function' ? answer(variables) : answer;
     }};
   const root = {__reactContainer$test: {memoizedProps: {value: platform}}, querySelectorAll: () => []};
   if (currentRoot) { const active = root.__reactContainer$test; root.__reactContainer$test = {stateNode: {current: active}, alternate: active}; active.alternate = root.__reactContainer$test; }
@@ -42,13 +55,12 @@ function page({anonymous = false, failure = false, origin = 'https://open.spotif
     getElementById: id => id === 'main' ? root : id === '__CDN_FILE_URLS__' ? {textContent: declarations} : null};
   const fetch = async (url, options) => {
     fetches.push({url, options});
-    if (url === 'https://api.spotify.com/v1/me') return {ok: !meUnauthorized, status: meUnauthorized ? 401 : 200, json: async () => ({id: 'verified-self', display_name: 'Listener'})};
-    if (url.startsWith('https://api.spotify.com/v1/me/playlists?')) return {ok: true, json: async () => ({items: [{uri: `spotify:playlist:${playlist}`, name: 'My library playlist'}], next: 'opaque next URL must not be fetched'})};
+    assert(!url.startsWith('https://api.spotify.com/'), 'The public Web API refuses web-player sign-ins and must not be called');
     if (url.startsWith('https://spclient.wg.spotify.com/inspiredby-mix/')) return {ok: true, json: async () => ({mediaItems: [{uri: `spotify:playlist:${playlist}`}]})};
     assert(url === bundle || url === searchBundle, 'Only published Spotify build assets may be inspected');
     assert(options.signal instanceof AbortSignal, 'Asset fetches have a bounded abort deadline');
     if (assetFailureOnce && url === bundle) { assetFailureOnce = false; throw Error('temporary unavailable build asset'); }
-    const names = url === searchBundle ? ['searchTracks'] : ['home', 'fetchPlaylistContents', 'getAlbum', 'getTrack'];
+    const names = url === searchBundle ? ['searchTracks'] : ['home', 'fetchPlaylistContents', 'getAlbum', 'getTrack', 'fetchLibraryTracks', 'libraryV3', 'profileAttributes'];
     return {ok: true, headers: {get: () => null}, text: async () => names.map(name => `new Q("${name}","query","${'a'.repeat(64)}")`).join(';')};
   };
   vm.runInNewContext(script, {window, document, location: {origin}, performance: {getEntriesByType: () => []},
@@ -69,6 +81,23 @@ test('profile returns no cookie, token or player-control surface', async () => {
   assert.deepEqual(result.result, {name: 'Listener'});
   assert(!JSON.stringify(result).includes('PRIVATE_BEARER'));
   assert.equal(p.fetches.length, 0);
+});
+
+test('library retains available songs and reports inaccessible sections while paging', async () => {
+  const p = page();
+  const first = (await p.request('library')).result;
+  assert.deepEqual(first.unavailable, ['Your albums']);
+  assert.equal(first.sections.find(section => section.key === 'tracks').items[0].id, seed);
+  assert.deepEqual(first.offsets, {tracks: 1, playlists: 2});
+  assert.equal(first.sections.find(section => section.key === 'tracks').items[0].artist, 'Mira');
+  const playlists = first.sections.find(section => section.key === 'playlists').items;
+  assert.deepEqual(playlists.map(row => [row.title, row.artwork]), [['My library playlist', 'https://mosaic.scdn.co/640/cover']]);
+  const start = p.calls.length;
+  const second = (await p.request('library', {offsets: {tracks: first.offsets.tracks}})).result;
+  assert.equal(second.sections[0].items[0].id, next);
+  assert.equal(second.hasMore, false);
+  assert.equal(JSON.stringify(p.calls.slice(start).map(call => [call.definition.name, call.variables])), JSON.stringify([['fetchLibraryTracks', {offset: 1, limit: 30}]]));
+  assert(p.calls.every(call => call.definition.operation === 'query'));
 });
 test('anonymous accounts cannot read personalized metadata', async () => {
   const p = page({anonymous: true});
@@ -132,7 +161,7 @@ test('sign-in discovers the current React root and tolerates root alternates wit
 });
 test('missing anonymity flag requires successful canonical self-profile verification', async () => {
   const p = page({missingFlag: true}); assert.equal((await p.request('profile')).result.name, 'Listener');
-  assert.equal(p.fetches[0].url, 'https://api.spotify.com/v1/me');
+  assert.equal(p.calls.at(-1).definition.name, 'profileAttributes');
   assert(!JSON.stringify(p.messages).includes('PRIVATE_BEARER'));
   assert.equal((await page({missingFlag: true, meUnauthorized: true}).request('profile')).error, 'AUTH_REQUIRED');
 });
@@ -152,7 +181,7 @@ test('playlist import preserves repeated occurrences and uses consumed rows for 
 });
 test('account playlist reads use a bounded native offset without following remote next URLs', async () => {
   const p = page(); const result = await p.request('playlists', {offset: 50});
-  assert.equal(result.result.items[0].title, 'My library playlist'); assert.equal(result.result.nextOffset, 51);
-  assert.equal(p.fetches.length, 1); assert(p.fetches[0].url.endsWith('limit=50&offset=50'));
+  assert.equal(result.result.items[0].title, 'My library playlist'); assert.equal(result.result.nextOffset, 52);
+  assert.equal(JSON.stringify([p.calls.at(-1).variables.limit, p.calls.at(-1).variables.offset, p.calls.at(-1).variables.filters]), JSON.stringify([50, 50, ['Playlists']]));
   assert.equal((await p.request('playlists', {offset: -1})).error, 'BAD_REQUEST');
 });

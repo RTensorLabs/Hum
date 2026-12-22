@@ -131,14 +131,17 @@
     if (!definitionWork) definitionWork = loadDefinitions().catch(error => { definitionWork = null; throw error; });
     return definitionWork;
   }
-  async function query(name, variables) {
+  async function query(name, variables, lenient = false) {
     await auth();
     if (!operations.has(name)) await definitions();
     const hash = operations.get(name);
     if (!hash) { definitionWork = null; throw Error('PAGE_CHANGED'); }
     const loader = (await platform()).getGraphQLLoader();
     const response = await loader({name, operation: 'query', sha256Hash: hash, value: null}, variables);
-    if (response?.errors?.length) throw Error('CATALOGUE_UNAVAILABLE');
+    if (response?.errors?.length) {
+      if (response.errors.some(error => /not authori[sz]ed/i.test(error?.message || ''))) throw Error('AUTH_REQUIRED');
+      if (!lenient) throw Error('CATALOGUE_UNAVAILABLE');
+    }
     return response?.data || response;
   }
   async function collection(uri, offset = 0, preserveOccurrences = false) {
@@ -155,18 +158,39 @@
     const consumed = Array.isArray(source?.items) ? source.items.length : 0;
     return {items, title: data?.playlistV2?.name || data?.albumUnion?.name || '', skipped: Math.max(0, consumed - items.length), nextOffset: consumed > 0 && Number(source?.totalCount || 0) > offset + consumed ? offset + consumed : -1};
   }
+  // The signed-in account's own music, read with the web player's library queries. Spotify's public
+  // Web API (api.spotify.com) answers every web-player sign-in with 429, so it is not used.
+  const unwrap = wrapper => wrapper?.data && typeof wrapper.data === 'object'
+    ? {...wrapper.data, uri: wrapper.data.uri || wrapper._uri} : wrapper;
+  async function shelf(kind, offset, limit) {
+    let page, rows;
+    if (kind === 'track') {
+      page = (await query('fetchLibraryTracks', {offset, limit}))?.me?.library?.tracks;
+      rows = (page?.items || []).map(row => unwrap(row?.track));
+    } else {
+      const playlists = kind === 'playlist';
+      page = (await query('libraryV3', {filters: [playlists ? 'Playlists' : 'Albums'], order: null, textFilter: null,
+        features: [], limit, offset, flatten: playlists, folderUri: null, includeFoldersWhenFlattening: true,
+        ...(playlists ? {} : {expandedFolders: []})}))?.me?.libraryV3;
+      rows = (page?.items || []).map(row => unwrap(row?.item));
+    }
+    if (!Array.isArray(page?.items)) throw Error('CATALOGUE_UNAVAILABLE');
+    const consumed = page.items.length;
+    return {items: rows.map(item).filter(value => value?.kind === kind),
+      nextOffset: consumed > 0 && Number(page.totalCount || 0) > offset + consumed ? offset + consumed : -1};
+  }
   async function request(operation, args) {
     if (operation === 'profile') {
       const token = await auth();
       let user;
       try { user = await (await service('UserAPI')).getUser(); } catch {}
       if (token.isAnonymous !== false || (!user?.username && !user?.id)) {
-        const response = await fetch('https://api.spotify.com/v1/me', {credentials: 'omit', headers: {Authorization: `Bearer ${token.accessToken}`}});
-        if (!response.ok) throw Error(response.status === 401 ? 'AUTH_REQUIRED' : 'CATALOGUE_UNAVAILABLE');
-        user = await response.json();
+        // Spotify's public Web API turns away web-player sign-ins, so ask the player's own profile query.
+        user = (await query('profileAttributes', {}, true))?.me?.profile;
+        if (!user) throw Error('AUTH_REQUIRED');
       }
       const id = user?.username || user?.id;
-      const name = user?.displayName || user?.display_name || id;
+      const name = user?.displayName || user?.display_name || user?.name || id;
       if (typeof id !== 'string' || !id.trim() || typeof name !== 'string' || !name.trim()) throw Error('AUTH_REQUIRED');
       return {name: name.slice(0, 120)};
     }
@@ -187,30 +211,33 @@
     if (operation === 'playlists') {
       const offset = args.offset || 0;
       if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) throw Error('BAD_REQUEST');
-      const token = await auth();
-      const response = await fetch(`https://api.spotify.com/v1/me/playlists?limit=50&offset=${offset}`, {credentials: 'omit', headers: {Authorization: `Bearer ${token.accessToken}`}});
-      if (!response.ok) throw Error(response.status === 401 ? 'AUTH_REQUIRED' : 'CATALOGUE_UNAVAILABLE');
-      const data = await response.json();
-      if (!Array.isArray(data.items)) throw Error('CATALOGUE_UNAVAILABLE');
-      return {items: data.items.map(item).filter(value => value?.kind === 'playlist'), nextOffset: data.next && data.items.length ? offset + data.items.length : -1};
+      return shelf('playlist', offset, 50);
     }
     if (operation === 'library') {
-      // The signed-in account's own music: liked songs, playlists and saved albums (Web API, read-only).
-      const token = await auth();
-      const get = async url => {
+      // The signed-in account's own music: liked songs, playlists and saved albums (read-only).
+      await auth();
+      const sources = [
+        {key: 'tracks', title: 'Liked songs', kind: 'track'},
+        {key: 'playlists', title: 'Your playlists', kind: 'playlist'},
+        {key: 'albums', title: 'Your albums', kind: 'album'}
+      ];
+      const get = async ({key, title, kind}) => {
+        const offset = args.offsets == null ? 0 : args.offsets[key];
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return null;
         try {
-          const response = await fetch(`https://api.spotify.com/v1/me/${url}`, {credentials: 'omit', headers: {Authorization: `Bearer ${token.accessToken}`}});
-          if (response.status === 401) throw Error('AUTH_REQUIRED');
-          return response.ok ? await response.json() : null;
-        } catch (error) { if (error.message === 'AUTH_REQUIRED') throw error; return null; }
+          return {key, title, ...await shelf(kind, offset, 30)};
+        } catch (error) {
+          if (error.message === 'AUTH_REQUIRED') throw error;
+          return {key, title, unavailable: true};
+        }
       };
-      const [liked, lists, albums] = await Promise.all([get('tracks?limit=30'), get('playlists?limit=30'), get('albums?limit=30')]);
-      const sections = [
-        {title: 'Liked songs', items: (liked?.items || []).map(row => item(row.track)).filter(value => value?.kind === 'track')},
-        {title: 'Your playlists', items: (lists?.items || []).map(item).filter(value => value?.kind === 'playlist')},
-        {title: 'Your albums', items: (albums?.items || []).map(row => item(row.album)).filter(value => value?.kind === 'album')},
-      ].filter(section => section.items.length);
-      return {sections};
+      const pages = (await Promise.all(sources.map(get))).filter(Boolean);
+      if (pages.length && pages.every(page => page.unavailable)) throw Error('CATALOGUE_UNAVAILABLE');
+      const sections = pages.filter(page => page.items?.length).map(({key, title, items}) => ({key, title, items}));
+      const offsets = Object.fromEntries(pages.filter(page => page.nextOffset >= 0 || (page.unavailable && args.offsets != null))
+        .map(page => [page.key, page.unavailable ? args.offsets[page.key] : page.nextOffset]));
+      return {sections, offsets, hasMore: Object.keys(offsets).length > 0,
+        unavailable: pages.filter(page => page.unavailable).map(page => page.title)};
     }
     if (operation === 'search') {
       if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 400) throw Error('BAD_REQUEST');
@@ -231,6 +258,20 @@
     }
     throw Error('BAD_REQUEST');
   }
+  async function dispatch(raw) {
+    let input;
+    try {
+      if (typeof raw !== 'string' || raw.length > 16384) return null;
+      input = JSON.parse(raw);
+      if (!/^[a-f0-9-]{36}$/.test(input.id || '')) return null;
+      const result = await request(input.operation, input.args || {});
+      return JSON.stringify({id: input.id, ok: true, result});
+    } catch (error) {
+      // Never relay provider exception text, URLs, cookies or bearer tokens.
+      const code = ['AUTH_REQUIRED', 'PAGE_CHANGED', 'BAD_REQUEST', 'NO_RADIO'].includes(error.message) ? error.message : 'CATALOGUE_UNAVAILABLE';
+      return input?.id ? JSON.stringify({id: input.id, ok: false, error: code}) : null;
+    }
+  }
   window.addEventListener('message', event => {
     // Native postWebMessage targets this origin but can have an empty sender origin.
     // Other frames cannot provide a null/window source and a trusted native event.
@@ -238,19 +279,10 @@
         (event.source !== null && event.source !== window) || event.data !== 'rtensor-spotify-catalogue' || !event.ports?.[0]) return;
     const port = event.ports[0];
     port.onmessage = async event => {
-      let input;
-      try {
-        if (typeof event.data !== 'string' || event.data.length > 16384) return;
-        input = JSON.parse(event.data);
-        if (!/^[a-f0-9-]{36}$/.test(input.id || '')) return;
-        const result = await request(input.operation, input.args || {});
-        port.postMessage(JSON.stringify({id: input.id, ok: true, result}));
-      } catch (error) {
-        // Never relay provider exception text, URLs, cookies or bearer tokens.
-        const code = ['AUTH_REQUIRED', 'PAGE_CHANGED', 'BAD_REQUEST', 'NO_RADIO'].includes(error.message) ? error.message : 'CATALOGUE_UNAVAILABLE';
-        if (input?.id) port.postMessage(JSON.stringify({id: input.id, ok: false, error: code}));
-      }
+      const answer = await dispatch(event.data);
+      if (answer) port.postMessage(answer);
     };
     port.start?.();
   });
+  return dispatch;
 })();
