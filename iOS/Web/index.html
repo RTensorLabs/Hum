@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Hum</title>
+<link rel="stylesheet" href="Tokens.css">
+<link rel="stylesheet" href="Phone.css">
+</head>
+<body>
+<!-- Ids are the ones Hum.js and Providers.js (shared with the Mac app) fill in. -->
+<div class="win" id="win">
+  <header class="top">
+    <button class="wordmark" data-do="tab" data-id="home" aria-label="Hum, go to Home">hum<i></i></button>
+    <button class="top-back" data-do="back" aria-label="Back"><span data-ico="back"></span>Back</button>
+    <label class="search-box"><span data-ico="search"></span><span class="sr">Search</span>
+      <input id="q" type="search" placeholder="Songs, artists or a link" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label>
+    <button class="ib gear" data-do="go" data-id="settings" aria-label="Settings" data-ico="sliders"></button>
+  </header>
+
+  <main class="scroll" id="scroll" tabindex="-1"><div class="page" id="page"></div></main>
+
+  <div class="dock" id="dock">
+    <div class="mini" id="mini">
+      <button class="mini-open" data-do="openPlayer" aria-label="Open the player">
+        <img id="nArt" alt="">
+        <span class="two"><b class="ell" id="nTitle"></b><span class="ell" id="nArtist"></span></span>
+      </button>
+      <button class="ib" data-act="toggle" id="pp"></button>
+      <button class="ib next" data-act="next" aria-label="Next song"></button>
+      <div class="mini-line seek" aria-hidden="true"><div id="wave"><svg><path id="wRest"/><path id="wDone"/><circle id="wDot"/></svg></div></div>
+    </div>
+    <nav class="tabs" id="navs" aria-label="Hum"></nav>
+  </div>
+
+  <section class="player" id="player" role="dialog" aria-label="Now playing" inert>
+    <div class="pl-top" data-drag>
+      <button class="ib" data-do="closePlayer" aria-label="Close the player" data-ico="chev"></button>
+      <p class="ell" id="plFrom"></p>
+      <span id="plMore"></span>
+    </div>
+    <div class="pl-head" data-drag>
+      <div class="pl-cover album-art" id="plCover"></div>
+      <div class="pl-meta"><div class="two"><h1 class="ell" id="plTitle"></h1><p class="ell" id="plArtist"></p></div><span id="plSave"></span></div>
+    </div>
+    <div class="pl-seek">
+      <div class="room-wave" id="rWave" role="slider" tabindex="0" aria-label="Song position" aria-valuemin="0"><svg aria-hidden="true"><path id="rRest"/><path id="rDone"/><circle id="rDot"/></svg></div>
+      <div class="pl-times"><span id="rNow">0:00</span><span id="rEnd">0:00</span></div>
+    </div>
+    <div class="pl-ctrl" data-drag>
+      <button class="ib" data-act="prev" id="plPrev" aria-label="Previous song"></button>
+      <button class="pl-play" data-act="toggle" id="plPlay"></button>
+      <button class="ib" data-act="next" id="plNext" aria-label="Next song"></button>
+    </div>
+    <aside class="queue" id="queue">
+      <div class="qh"><div class="seg"></div><button id="bQ" data-do="queue"></button></div>
+      <div class="qs" id="qs"></div>
+    </aside>
+  </section>
+
+  <div class="scrim" aria-hidden="true"></div>
+  <div class="pop" id="pop" role="menu" hidden></div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <!-- Mac controls the shared player code also updates: an iPhone has volume buttons, a times row and a source line in the player. -->
+  <div hidden>
+    <button class="prev"></button><span id="tNow"></span><span id="tEnd"></span>
+    <button id="mute"></button><input type="range" id="vol"><button id="bLyr"></button>
+    <button id="nLove"></button><button id="nSrc"></button>
+  </div>
+</div>
+<script>globalThis.humDevice = "iPhone";</script>
+<script src="Chrome.js"></script>
+<script src="Icons.js"></script>
+<script src="Hum.js"></script>
+<script src="Providers.js"></script>
+<script src="Phone.js"></script>
+<script src="Start.js"></script>
+</body>
+</html>

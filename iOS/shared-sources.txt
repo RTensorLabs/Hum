@@ -1,0 +1,8 @@
+macOS/Sources/PlayerBridge.swift
+macOS/Sources/ProviderRuntime.swift
+macOS/Sources/OnlinePlayer.swift
+macOS/Sources/AudioCache.swift
+macOS/Sources/NowPlaying.swift
+macOS/Sources/LocalPlayer.swift
+macOS/Sources/SurroundPlayback.swift
+macOS/Sources/StereoDownmix.swift
