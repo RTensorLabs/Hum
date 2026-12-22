@@ -26,6 +26,8 @@ final class OnlinePlayer {
     private var wantsPlayback = false
     private var started = false
     private var soughtBeforeStart = false
+    /// The song started but is waiting for more audio, with a deadline running.
+    private var waitingForAudio = false
     private var error: String?
     /// Where a song picks up again after its stream drops mid-way, and how often it has recovered.
     private var resumeAt: Double?
@@ -193,6 +195,10 @@ final class OnlinePlayer {
             play(id, from: resumeAt)
         } else if wantsPlayback {
             wantsPlayback = false
+            if waitingForAudio {
+                deadline?.cancel()
+                waitingForAudio = false
+            }
             player.pause()
         } else {
             wantsPlayback = true
@@ -202,7 +208,7 @@ final class OnlinePlayer {
                     player.play()
                 } else {
                     startBufferDeadline(for: item)
-                    player.playImmediately(atRate: 1)
+                    if resumeAt == nil { player.playImmediately(atRate: 1) }
                 }
             }
         }
@@ -210,8 +216,15 @@ final class OnlinePlayer {
     }
 
     func seek(_ seconds: Double) {
-        guard let duration, seconds.isFinite else { return }
-        if !started { soughtBeforeStart = true }
+        guard videoID != nil, seconds.isFinite else { return }
+        guard started else {
+            // Nothing is audible yet: remember the place, and go there once the audio can play.
+            soughtBeforeStart = true
+            resumeAt = max(0, duration.map { min($0, seconds) } ?? seconds)
+            if let item = player.currentItem, item.status == .readyToPlay { resumeIfNeeded(item) }
+            return
+        }
+        guard let duration else { return }
         player.seek(to: CMTime(seconds: min(duration, max(0, seconds)), preferredTimescale: 600))
     }
 
@@ -336,6 +349,7 @@ final class OnlinePlayer {
         if player.timeControlStatus == .playing, let item = player.currentItem,
            item.status == .readyToPlay, !item.loadedTimeRanges.isEmpty {
             deadline?.cancel()
+            waitingForAudio = false
             if !started, videoID != nil {
                 started = true
                 if let videoID, let path {
@@ -347,6 +361,11 @@ final class OnlinePlayer {
                     prefetch(id)
                 }
             }
+        } else if started, wantsPlayback, player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+                  !waitingForAudio, let item = player.currentItem {
+            // AVPlayer waits without an error when a connection drops, so a long wait counts as a drop.
+            waitingForAudio = true
+            startBufferDeadline(for: item)
         }
         didChange?()
     }
@@ -385,9 +404,10 @@ final class OnlinePlayer {
             return
         }
         // No audio ever came from this route (YouTube refused the link): try the song's other routes.
-        // The engine says when none are left.
-        if !rejectedPaths.contains(path) { rejectedPaths.append(path) }
-        if rejectedPaths.count > 5 {
+        // The engine says when none are left; a route it offers again after being refused ends the search too.
+        let refusedBefore = rejectedPaths.contains(path)
+        if !refusedBefore { rejectedPaths.append(path) }
+        if refusedBefore || rejectedPaths.count > 5 {
             fail("The audio stream stopped. Press Play to retry.")
             return
         }
@@ -415,6 +435,7 @@ final class OnlinePlayer {
         player.replaceCurrentItem(with: nil)
         started = false
         soughtBeforeStart = false
+        waitingForAudio = false
         path = nil
     }
 
