@@ -1719,7 +1719,7 @@ private fun HistoryList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
             OutlinedButton(onClick = { showRecap = true }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) { Text("See your recap") }
         }
         days.forEach { day ->
-            stickyHeader(key = "day:${day.label}") {
+            stickyHeader(key = "day:${day.day}") {
                 Text(day.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(top = 12.dp, bottom = 6.dp))
             }

@@ -8,7 +8,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -60,6 +61,7 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
     fun remove(track: Track) { cancel(track); store.remove(track); onChange() }
 
     private suspend fun run(track: Track, key: String) {
+        val own = currentCoroutineContext()[Job]
         try {
             var failure: Exception? = null
             for (attempt in 0..1) {
@@ -69,8 +71,9 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
             }
             failure?.let { error -> state.update { it.copy(failed = it.failed + (key to (error.message ?: "Download failed"))) } }
         } finally {
-            synchronized(this) { jobs.remove(key) }
-            state.update { it.copy(active = it.active - key) }
+            // A cancelled download can finish after the song was queued again; that newer download keeps its entry.
+            val current = synchronized(this) { if (jobs[key] === own) { jobs.remove(key); true } else own?.isCancelled != true }
+            if (current) state.update { it.copy(active = it.active - key) }
             onChange()
         }
     }
@@ -91,7 +94,8 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
                         state.update { it.copy(active = it.active + (key to (position.toFloat() / total).coerceAtMost(.99f))) }
                     }
                 } else {
-                    copyAll(audio, out) { read -> if (total > 0) state.update { it.copy(active = it.active + (key to (read.toFloat() / total).coerceAtMost(.99f))) } }
+                    val job = currentCoroutineContext()
+                    copyAll(audio, out) { read -> job.ensureActive(); if (total > 0) state.update { it.copy(active = it.active + (key to (read.toFloat() / total).coerceAtMost(.99f))) } }
                 }
             }
         }
@@ -120,7 +124,8 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
-                    if (!scope.isActive) throw CancellationException()
+                    // This download's own job: cancelling one song must stop it, not only shutting the manager down.
+                    currentCoroutineContext().ensureActive()
                     out.write(buffer, 0, count)
                 }
             }

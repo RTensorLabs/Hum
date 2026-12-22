@@ -14,6 +14,7 @@ internal data class ImportDocument(val title: String, val songs: List<ImportSong
 internal object PlaylistDocuments {
     const val MAX_BYTES = 2 * 1024 * 1024
     const val MAX_SONGS = 5000
+    const val MAX_CSV_COLUMNS = 256
     fun parse(text: String, filename: String): List<ImportDocument> {
         require(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Playlist files must be smaller than 2 MB." }
         val data = text.removePrefix("\uFEFF").trim()
@@ -70,7 +71,7 @@ internal object PlaylistDocuments {
                 when (parser.name) {
                     "track" -> { inTrack = true; song = ImportSong() }
                     "location", "title", "creator", "duration" -> {
-                        val tag = parser.name; val value = parser.nextText(); depth--
+                        val tag = parser.name; val value = text(parser); depth--
                         if (inTrack) song = when (tag) {
                             "location" -> song.copy(location = value)
                             "title" -> song.copy(title = value)
@@ -86,6 +87,17 @@ internal object PlaylistDocuments {
             parser.next()
         }
         return listOf(ImportDocument(title, songs))
+    }
+    /** The text of the open element, like nextText(), but markup inside it (<title>A <b>B</b></title>) is read through instead of refused. */
+    private fun text(parser: XmlPullParser): String {
+        val out = StringBuilder(); var level = 1
+        while (level > 0) when (parser.next()) {
+            XmlPullParser.TEXT -> out.append(parser.text)
+            XmlPullParser.START_TAG -> { level++; require(level <= 40) { "Playlist XML is too deeply nested." } }
+            XmlPullParser.END_TAG -> level--
+            XmlPullParser.END_DOCUMENT -> throw org.xmlpull.v1.XmlPullParserException("The playlist XML ends inside a tag.")
+        }
+        return out.toString()
     }
     private fun json(data: String, fallback: String): List<ImportDocument> {
         var quoted = false; var escaped = false; var depth = 0; var tokens = 0
@@ -133,7 +145,10 @@ internal object PlaylistDocuments {
         require(!quoted) { "The CSV contains an unclosed quoted field." }
         if (field.isNotEmpty() || row.isNotEmpty()) { row += field.toString().trimEnd('\r'); rows += row }
         val headers = rows.firstOrNull()?.map { it.lowercase().filter(Char::isLetterOrDigit) }.orEmpty()
-        fun value(row: List<String>, vararg names: String) = names.firstNotNullOfOrNull { n -> headers.indexOf(n).takeIf { it >= 0 }?.let { row.getOrNull(it) }?.takeIf { it.isNotBlank() } }.orEmpty()
+        require(headers.size <= MAX_CSV_COLUMNS) { "Too many CSV columns." }
+        // Looked up once: searching every header for every row made a wide file take minutes.
+        val columns = HashMap<String, Int>().apply { headers.forEachIndexed { index, name -> putIfAbsent(name, index) } }
+        fun value(row: List<String>, vararg names: String) = names.firstNotNullOfOrNull { n -> columns[n]?.let { row.getOrNull(it) }?.takeIf { it.isNotBlank() } }.orEmpty()
         val groups = linkedMapOf<String, MutableList<ImportSong>>()
         for (r in rows.drop(1).filter { it.any(String::isNotBlank) }) {
             val title = value(r, "playlistname", "playlist").ifBlank { fallback }

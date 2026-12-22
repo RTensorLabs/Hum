@@ -152,7 +152,7 @@ internal class PlaylistImportController(private val context: Context, private va
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
             }
             found += parsed.map { document -> document.copy(songs = document.songs.map { song ->
-                if (localReference(song) && !song.location.startsWith("content://", true)) song.copy(location = LocalPlaylistFiles.relativeTo(path, song.location)) else song }) }
+                if (localReference(song) && !song.location.startsWith("content://", true)) song.copy(location = LocalPlaylistFiles.beside(path, LocalPlaylistFiles.relativeTo(path, song.location), scan.audio.keys)) else song }) }
         }
         found.removeAll { it.songs.isEmpty() }
         if (found.isEmpty()) {

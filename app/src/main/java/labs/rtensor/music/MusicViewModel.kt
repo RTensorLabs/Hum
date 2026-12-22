@@ -187,7 +187,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { if (it.query == query) it.copy(suggestions = suggestions, suggestionsBusy = busy) else it }
     }) }
     private val updater = GitHubUpdater(application)
-    private val masters = LocalMasters(application)
+    private val masters = LocalMasters(application).apply {
+        grantInUse = { tree -> library.tracks("saved").any { it.source == Source.LOCAL && it.url.startsWith("$tree/document/") } }
+    }
     private val sources = PlaybackSources.get(application)
     private val spotify = SpotifyRecommendations(application)
     private val spotifyMatches = SpotifyTrackMatcher.get(application)

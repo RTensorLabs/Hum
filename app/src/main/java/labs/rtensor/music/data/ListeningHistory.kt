@@ -17,7 +17,8 @@ data class PlayEvent(val track: Track, val startedAt: Long, val listenedMs: Long
 data class ListeningStats(val minutesThisWeek: Long, val playsThisWeek: Int, val topArtist: String?, val topTrack: Track?)
 
 /** Day buckets for the History screen, newest first. */
-data class HistoryDay(val label: String, val events: List<PlayEvent>)
+/** [day] is the local midnight the day starts at; labels can repeat (two Sundays), so lists key on it. */
+data class HistoryDay(val label: String, val events: List<PlayEvent>, val day: Long = 0)
 
 /**
  * Local listening history. It stays on this device and feeds the History screen and the
@@ -89,12 +90,14 @@ class ListeningHistory(private val file: File) {
         fun days(events: List<PlayEvent>, now: Long = System.currentTimeMillis()): List<HistoryDay> {
             val today = startOfDay(now)
             return latestPerSong(events).groupBy { startOfDay(it.startedAt) }.toSortedMap(compareByDescending { it }).map { (day, list) ->
-                val label = when (day) {
-                    today -> "Today"
-                    today - DAY -> "Yesterday"
-                    else -> java.text.SimpleDateFormat(if (now - day < 6 * DAY) "EEEE" else "EEE, d MMM", java.util.Locale.getDefault()).format(day)
+                val label = when {
+                    day == today -> "Today"
+                    // The day before by the calendar: a day is 23 or 25 hours long when the clocks change.
+                    day == startOfDay(today - 1) -> "Yesterday"
+                    // A weekday alone only names the past week; a date ahead of the clock gets its date.
+                    else -> java.text.SimpleDateFormat(if (day < today && now - day < 6 * DAY) "EEEE" else "EEE, d MMM", java.util.Locale.getDefault()).format(day)
                 }
-                HistoryDay(label, list)
+                HistoryDay(label, list, day)
             }
         }
 

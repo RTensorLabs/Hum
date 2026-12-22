@@ -51,17 +51,36 @@ internal object LocalPlaylistFiles {
     }
     /** Resolves "../Music/a.mp3" written inside a playlist stored at [playlistPath], so the reference can be looked up in the scan. */
     fun relativeTo(playlistPath: String, reference: String): String {
-        val clean = Uri.decode(reference.removePrefix("file://")).replace('\\', '/').trim()
+        val clean = plain(reference)
         if (clean.startsWith("/") || ".." !in clean.split('/')) return reference
         val parts = playlistPath.substringBeforeLast('/', "").split('/').filter { it.isNotEmpty() }.toMutableList()
         for (piece in clean.split('/')) when (piece) { "", "." -> Unit; ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex) else return reference; else -> parts += piece }
         return parts.joinToString("/")
     }
+    /** A file:// reference is percent-encoded; a plain path is literal, so "100% Love.mp3" must not be decoded. */
+    private fun plain(reference: String): String {
+        val trimmed = reference.trim()
+        return (if (trimmed.startsWith("file://", true)) Uri.decode(trimmed.substring(7)) else trimmed).replace('\\', '/')
+    }
+    /** A reference written relative to the playlist names the file beside it first: "01 - Intro.mp3" in Album1/list.m3u is Album1's. */
+    fun beside(playlistPath: String, reference: String, paths: Collection<String>): String {
+        val clean = plain(reference)
+        if (clean.isEmpty() || clean.startsWith("/") || "://" in clean || clean.split('/').any { it == ".." }) return reference
+        val folder = playlistPath.substringBeforeLast('/', "")
+        val wanted = if (folder.isEmpty()) clean else "$folder/$clean"
+        return paths.firstOrNull { it == wanted } ?: paths.singleOrNull { it.equals(wanted, true) } ?: reference
+    }
     fun find(reference: String, files: Map<String, Uri>): Uri? {
-        val path = Uri.decode(reference.removePrefix("file://")).replace('\\', '/').trim().trimStart('/')
-        if (path.split('/').any { it == ".." }) return null
+        val literal = plain(reference)
+        // Some exporters percent-encode plain paths too, so the decoded form is tried when the literal one finds nothing.
+        return listOf(literal, Uri.decode(literal)).distinct().firstNotNullOfOrNull { lookup(it.trimStart('/'), files) }
+    }
+    private fun lookup(path: String, files: Map<String, Uri>): Uri? {
+        if (path.isEmpty() || path.split('/').any { it == ".." }) return null
+        // The exact path wins over a longer path that merely ends with it.
+        files.entries.filter { it.key.equals(path, true) }.map { it.value }.distinct().singleOrNull()?.let { return it }
         val matches = if ('/' !in path) files.entries.filter { it.key.substringAfterLast('/').equals(path, true) }
-            else files.entries.filter { path.equals(it.key, true) || path.endsWith("/${it.key}", true) || it.key.endsWith("/$path", true) }
+            else files.entries.filter { path.endsWith("/${it.key}", true) || it.key.endsWith("/$path", true) }
         return matches.map { it.value }.distinct().singleOrNull()
     }
     fun read(context: Context, uri: Uri, song: ImportSong): Track = LocalAudioImporter.read(context, uri).let { track ->

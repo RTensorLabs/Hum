@@ -74,6 +74,7 @@ internal class RadioQueue(
     }
 
     fun request(force: Boolean = false) {
+        if (enabled() && player.mediaItemCount >= LIMIT && (force || player.currentMediaItemIndex >= player.mediaItemCount - 2)) SongQueueActions.makeRoom(player)
         if (!enabled() || job?.isActive == true || player.mediaItemCount == 0 || player.mediaItemCount >= LIMIT) return
         if (!force && player.currentMediaItemIndex < player.mediaItemCount - 2) return
         val seed = track(player.currentMediaItem)?.takeIf { it.source == Source.YOUTUBE } ?: return

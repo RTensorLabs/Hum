@@ -105,8 +105,14 @@ class LocalMasters(private val context: Context) {
     }
 
     @Synchronized fun clear() { generation.incrementAndGet(); file.delete(); folder = null; entries = emptyList(); accessLost = false }
+    /**
+     * Whether something else still reads files under a folder. Android keeps one grant per folder, so a
+     * folder that was also used to add songs must keep it or those songs can no longer be opened.
+     */
+    @Volatile var grantInUse: (String) -> Boolean = { false }
     /** Give back a folder grant Music no longer uses. */
     fun releaseGrant(uri: String) {
+        if (grantInUse(uri)) return
         runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
     @Synchronized fun removeUri(uri: String) {

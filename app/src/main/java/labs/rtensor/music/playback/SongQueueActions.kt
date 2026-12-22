@@ -15,7 +15,8 @@ internal object SongQueueActions {
             val queued = player.getMediaItemAt(it)
             queued.mediaMetadata.extras?.getString(RADIO) != null && key(queued) == selected
         }
-        require(player.mediaItemCount - duplicates < 100) { "The queue holds 100 songs. Remove a song before adding another." }
+        makeRoom(player)
+        require(player.mediaItemCount - duplicates < LIMIT) { "The queue holds 100 songs. Remove a song before adding another." }
         for (i in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1) {
             val queued = player.getMediaItemAt(i)
             if (queued.mediaMetadata.extras?.getString(RADIO) != null && key(queued) == selected) player.removeMediaItem(i)
@@ -25,6 +26,16 @@ internal object SongQueueActions {
             .firstOrNull { player.getMediaItemAt(it).mediaMetadata.extras?.getString(RADIO) != null } ?: player.mediaItemCount
         player.addMediaItem(index, item)
     }
+    /**
+     * The queue holds [LIMIT] songs. Songs already played count towards it, so once it is full the
+     * oldest played ones are dropped; otherwise autoplay stops and nothing more can be added.
+     */
+    fun makeRoom(player: Player) {
+        val spare = player.mediaItemCount - (LIMIT - 1)
+        val played = player.currentMediaItemIndex
+        if (spare > 0 && played > 0) player.removeMediaItems(0, minOf(spare, played))
+    }
+    const val LIMIT = 100
     /** Puts the songs after the playing one in a random order. The playing song is not touched. */
     fun shuffle(player: Player, random: kotlin.random.Random = kotlin.random.Random.Default) {
         for (to in player.currentMediaItemIndex + 1 until player.mediaItemCount - 1) {
