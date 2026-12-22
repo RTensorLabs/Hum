@@ -32,14 +32,14 @@ internal class MusicLibraryCallback(
 ) : MediaLibrarySession.Callback {
 
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-        if (controller.packageName != appPackage && !controller.isTrusted && !isCar(session, controller)) return MediaSession.ConnectionResult.reject()
+        if (!own(controller) && !controller.isTrusted && !isCar(session, controller)) return MediaSession.ConnectionResult.reject()
         return super.onConnect(session, controller)
     }
 
     override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
         if (carRequest(mediaSession, controller, mediaItems))
             return future(mediaSession, controller) { car.resolveEach(mediaItems).toMutableList() }
-        if (controller.packageName != appPackage) return Futures.immediateFuture(mutableListOf())
+        if (!own(controller)) return Futures.immediateFuture(mutableListOf())
         return Futures.immediateFuture(mediaItems.filter(PlayableItems::permitted).toMutableList())
     }
 
@@ -73,12 +73,19 @@ internal class MusicLibraryCallback(
         if (!mayBrowse(session, browser)) Futures.immediateFuture(denied())
         else future(null, null) { car.searchPage(query, page, pageSize, params) }
 
+    /**
+     * Music's own controller. A controller names its own package when it connects, so the name alone
+     * proves nothing: any installed app can claim to be Music. The calling UID comes from the system.
+     */
+    private fun own(controller: MediaSession.ControllerInfo) =
+        controller.packageName == appPackage && controller.uid == android.os.Process.myUid()
+
     private fun isCar(session: MediaSession, controller: MediaSession.ControllerInfo) =
         session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)
 
     /** Saved songs and history are private: only Music itself and the car may list them. */
     private fun mayBrowse(session: MediaSession, controller: MediaSession.ControllerInfo) =
-        controller.packageName == appPackage || isCar(session, controller)
+        own(controller) || isCar(session, controller)
 
     private fun carRequest(session: MediaSession, controller: MediaSession.ControllerInfo, items: List<MediaItem>) =
         items.isNotEmpty() && items.all(CarLibrary::isRequest) && mayBrowse(session, controller)
