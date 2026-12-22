@@ -47,6 +47,8 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private var youtubeAccount: WKWebView?
     private var youtubeRestore: Task<Void, Never>?
     private var youtubeRestoreAttempted = false
+    /// The saved session could not be read (offline at launch, for example), so Verify tries again.
+    private var youtubeRestoreFailed = false
     private var verifyingYouTube = Set<String>()
     private let youtubeRestoreKey = "HumRestoreYouTubeSession"
     private var spotifyReady = false
@@ -198,6 +200,13 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             call(provider, id: id, method: "profile", args: [:])
             return
         }
+        if provider == "youtube", youtubeWindow == nil, youtubeRestoreFailed {
+            resetYouTube()
+            youtubeRestoreAttempted = false
+            verifyingYouTube.insert(id)
+            call(provider, id: id, method: "verify-session", args: [:])
+            return
+        }
         // At launch, or while the saved session is still loading, verify through the restored session.
         if provider == "youtube", youtubeWindow == nil, youtubeAccount == nil || youtubeRestore != nil {
             verifyingYouTube.insert(id)
@@ -211,6 +220,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         youtubeRestore?.cancel()
         youtubeRestore = nil
         youtubeRestoreAttempted = true
+        youtubeRestoreFailed = false
         resetYouTube()
         configureYouTube(session)
         verifyingYouTube.insert(id)
@@ -219,21 +229,25 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
 
     private func restoreYouTube() {
         youtubeRestoreAttempted = true
+        youtubeRestoreFailed = false
         let view = youtubeAccount ?? browser()
         youtubeAccount = view
         view.load(URLRequest(url: URL(string: "https://music.youtube.com/")!))
         youtubeRestore = Task { @MainActor [weak self, weak view] in
+            var restored = false
             for _ in 0..<30 {
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled, let self, let view, self.youtubeAccount === view else { return }
                 if let session = await self.captureYouTube(view) {
                     guard !Task.isCancelled else { return }
                     self.configureYouTube(session)
+                    restored = true
                     break
                 }
             }
             guard !Task.isCancelled else { return }
             self?.youtubeRestore = nil
+            self?.youtubeRestoreFailed = !restored
             self?.startEngine()
         }
     }
@@ -285,6 +299,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             youtubeAccount = nil
             youtubeRestore?.cancel()
             youtubeRestore = nil
+            youtubeRestoreFailed = false
             UserDefaults.standard.removeObject(forKey: youtubeRestoreKey)
             resetYouTube()
         }
