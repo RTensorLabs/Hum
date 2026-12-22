@@ -50,6 +50,8 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private var verifyingYouTube = Set<String>()
     private let youtubeRestoreKey = "HumRestoreYouTubeSession"
     private var spotifyReady = false
+    /// The Spotify page is on its way; every load ends in `drainSpotify`.
+    private var spotifyLoading = false
     private var spotifyWaiting: [String: (String, [String: Any])] = [:]
     private let webData = WKWebsiteDataStore.default()
     private var spotifySigningIn = false
@@ -89,18 +91,27 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
 
     func call(_ provider: String, id: String, method: String, args: [String: Any]) {
         if provider == "spotify" {
-            guard ["profile", "home", "collection", "library", "radio", "search"].contains(method) else { return }
+            guard ["profile", "home", "collection", "library", "playlists", "radio", "search"].contains(method) else {
+                fail(id, "Hum does not support this Spotify request.")
+                return
+            }
             if spotifyReady { spotifyCall(id, method: method, args: args) }
-            else {
+            else if spotifyWindow != nil, !spotifyLoading {
+                fail(id, "Finish Spotify sign-in and verify the connection in Settings.")
+            } else {
                 spotifyWaiting[id] = (method, args)
-                if spotify == nil { openSpotify(show: false) }
+                // A page that failed to load, or stopped at sign-in, is opened again.
+                if !spotifyLoading { openSpotify(show: false) }
             }
         } else {
             guard provider == "youtube",
                   ["verify-session", "home", "search", "search-songs", "search-playlists", "music-library",
                    "resolve", "confirm-playback", "explore", "browse", "collection", "radio", "related",
                    "playlists", "playlist-tracks", "playlist-create", "playlist-rename", "playlist-delete",
-                   "playlist-add", "playlist-remove", "rate-song", "report-playback"].contains(method) else { return }
+                   "playlist-add", "playlist-remove", "rate-song", "report-playback"].contains(method) else {
+                fail(id, "Hum does not support this request.")
+                return
+            }
             if engineReady { youtubeCall(id, method: method, args: args) }
             else {
                 pending[id] = (method, args)
@@ -408,19 +419,21 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     }
 
     private func openSpotify(show: Bool) {
-        if spotify == nil {
-            spotify = browser(spotify: true)
-            if !show { spotify?.load(URLRequest(url: URL(string: "https://open.spotify.com/")!)) }
-        }
-        if show, let spotify {
+        if spotify == nil { spotify = browser(spotify: true) }
+        if !show {
+            spotifyLoading = true
+            spotify?.load(URLRequest(url: URL(string: "https://open.spotify.com/")!))
+        } else if let spotify {
             if let spotifyWindow { spotifyWindow.makeKeyAndOrderFront(nil); return }
             spotifySigningIn = true
+            spotifyLoading = true
             spotifyWindow = present(spotify, title: "Sign in to Spotify")
             spotify.load(URLRequest(url: Self.spotifyLogin))
         }
     }
 
     private func drainSpotify(_ error: String? = nil) {
+        spotifyLoading = false
         let calls = spotifyWaiting
         spotifyWaiting.removeAll()
         for (id, call) in calls {
@@ -458,7 +471,10 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        if webView === spotify { spotifyReady = false }
+        if webView === spotify {
+            spotifyReady = false
+            spotifyLoading = true
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -483,6 +499,10 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         if webView === spotify, (error as NSError).code != NSURLErrorCancelled {
             drainSpotify("Could not open Spotify. Check your connection and retry.")
         }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        self.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
