@@ -1,6 +1,11 @@
 package labs.rtensor.music
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -39,5 +44,23 @@ class LibraryHistoryUiTest {
         compose.onNodeWithText("0 SAVED").assertDoesNotExist()
         compose.runOnIdle { assertTrue(state.value.saved.isEmpty()); assertNull(state.value.current) }
         compose.onAllNodesWithText("My recording").assertCountEquals(0)
+    }
+
+    /** On a narrow phone, and with larger text, the labels over this week's numbers wrap rather than lose "week". */
+    @Test @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun thisWeeksLabelsAreShownWhole() {
+        val event = PlayEvent(local, System.currentTimeMillis(), 90_000, false)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
+                MusicApp(MusicState(playEvents = listOf(event), history = listOf(local), reducedMotion = true), initialPage = "library")
+            }
+        }
+        compose.onNodeWithText("History").performClick()
+        for (label in listOf("minute this week", "play this week")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNode(hasText(label.substringBefore(' '), substring = true) and hasText("this week", substring = true))
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse("$label is cut off", layouts.single().hasVisualOverflow)
+        }
     }
 }

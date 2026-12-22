@@ -1709,10 +1709,11 @@ private fun HistoryList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
     val timeFormat = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "stats") {
-            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("${stats.minutesThisWeek}", "minutes this week", Modifier.weight(1f))
-                StatTile("${stats.playsThisWeek}", "plays this week", Modifier.weight(1f))
-                StatTile(stats.topArtist ?: "—", "top artist", Modifier.weight(1.3f), small = true)
+            // The labels wrap, and the three tiles share the height of the tallest.
+            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile("${stats.minutesThisWeek}", "minutes this week", Modifier.weight(1f).fillMaxHeight())
+                StatTile("${stats.playsThisWeek}", "plays this week", Modifier.weight(1f).fillMaxHeight())
+                StatTile(stats.topArtist ?: "—", "top artist", Modifier.weight(1.3f).fillMaxHeight(), small = true)
             }
         }
         item(key = "recap") {
@@ -1735,7 +1736,7 @@ private fun HistoryList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
 private fun StatTile(value: String, label: String, modifier: Modifier = Modifier, small: Boolean = false) {
     Column(modifier.background(MaterialTheme.colorScheme.surfaceVariant, LocalLook.current.tile).padding(horizontal = 12.dp, vertical = 12.dp)) {
         Text(value, fontSize = if (small) 15.sp else 22.sp, lineHeight = if (small) 22.sp else 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp), maxLines = 1)
+        Text(label, fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
