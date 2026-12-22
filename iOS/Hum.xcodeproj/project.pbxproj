@@ -1,0 +1,407 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		12CC3862D09B859EC7186A20 /* SurroundPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045B15E52CC4BC0878797FE4 /* SurroundPlayback.swift */; };
+		6F6C55AAE8D53E7C8A518CD1 /* PlayerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 320226D74E8B76988C3FCC8C /* PlayerBridge.swift */; };
+		7802E426E244F0B0367B9EBC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 786C2D86AC7B7FBA6DCD5861 /* Assets.xcassets */; };
+		7E6612839DF9D771E80DE575 /* NowPlaying.swift in Sources */ = {isa = PBXBuildFile; fileRef = B73A92C241CFDADF7AAC39A6 /* NowPlaying.swift */; };
+		895C018B3F056573EACA00D2 /* HumPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D47A6CB95E1B3FD9C014A4A /* HumPhoneApp.swift */; };
+		8B86E7E51139EE9597B98449 /* AudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCAC43722DF2B45D38FF8AAA /* AudioSession.swift */; };
+		933CE9522D051CAC94730383 /* ProviderRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6231B976B84A77285AEB9A1D /* ProviderRuntime.swift */; };
+		A32E1C71A8631D91B11955A2 /* AudioCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = E905F33858C2814E4D672D76 /* AudioCache.swift */; };
+		BCF774B172BBD5ED0A6D3A3B /* LocalPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85E00C5665025448324403FC /* LocalPlayer.swift */; };
+		C4FFCE2BA77EB27E99DCADA3 /* HumViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59404342B6602248EA3B457B /* HumViewController.swift */; };
+		C52C6C6ACF51FBC710D42AA5 /* CatalystPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C3546195DCFD46DBCBBD263 /* CatalystPreview.swift */; };
+		D51FD2C9BEDC571A124FEE26 /* StereoDownmix.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3A4D7FAE236E43E5084B65D /* StereoDownmix.swift */; };
+		E4B0271DD45D60DC355D11A0 /* OnlinePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80D44ACF14802152DD55DFC6 /* OnlinePlayer.swift */; };
+		EED8675C2B96D432FCA3889C /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 175D3E0AC9A08CF76AB48209 /* Platform.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		045B15E52CC4BC0878797FE4 /* SurroundPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurroundPlayback.swift; sourceTree = "<group>"; };
+		175D3E0AC9A08CF76AB48209 /* Platform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
+		1D47A6CB95E1B3FD9C014A4A /* HumPhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumPhoneApp.swift; sourceTree = "<group>"; };
+		320226D74E8B76988C3FCC8C /* PlayerBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBridge.swift; sourceTree = "<group>"; };
+		4C3546195DCFD46DBCBBD263 /* CatalystPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalystPreview.swift; sourceTree = "<group>"; };
+		59404342B6602248EA3B457B /* HumViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumViewController.swift; sourceTree = "<group>"; };
+		6231B976B84A77285AEB9A1D /* ProviderRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderRuntime.swift; sourceTree = "<group>"; };
+		6FBCFF9AD6EF5660A3B48A2E /* Hum.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hum.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		786C2D86AC7B7FBA6DCD5861 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		80D44ACF14802152DD55DFC6 /* OnlinePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlinePlayer.swift; sourceTree = "<group>"; };
+		85E00C5665025448324403FC /* LocalPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPlayer.swift; sourceTree = "<group>"; };
+		ABF30F87992DEC2F8A417521 /* Web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Web; sourceTree = SOURCE_ROOT; };
+		B73A92C241CFDADF7AAC39A6 /* NowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlaying.swift; sourceTree = "<group>"; };
+		CCAC43722DF2B45D38FF8AAA /* AudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSession.swift; sourceTree = "<group>"; };
+		E905F33858C2814E4D672D76 /* AudioCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCache.swift; sourceTree = "<group>"; };
+		F3A4D7FAE236E43E5084B65D /* StereoDownmix.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoDownmix.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		07B69741FA7C256DFA512D4F /* t3-e410bb11-d2eaabb9665dd62c */ = {
+			isa = PBXGroup;
+			children = (
+				EB3AE3F2B63F1F7AFD1BB2C6 /* macOS */,
+			);
+			name = "t3-e410bb11-d2eaabb9665dd62c";
+			path = ..;
+			sourceTree = "<group>";
+		};
+		351F2304DFCDE3703A604B16 = {
+			isa = PBXGroup;
+			children = (
+				786C2D86AC7B7FBA6DCD5861 /* Assets.xcassets */,
+				ABF30F87992DEC2F8A417521 /* Web */,
+				7EB7F211C68F5BFD2A807278 /* Sources */,
+				07B69741FA7C256DFA512D4F /* t3-e410bb11-d2eaabb9665dd62c */,
+				F445627DA0DD0026192EE98F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7EB7F211C68F5BFD2A807278 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				CCAC43722DF2B45D38FF8AAA /* AudioSession.swift */,
+				4C3546195DCFD46DBCBBD263 /* CatalystPreview.swift */,
+				1D47A6CB95E1B3FD9C014A4A /* HumPhoneApp.swift */,
+				59404342B6602248EA3B457B /* HumViewController.swift */,
+				175D3E0AC9A08CF76AB48209 /* Platform.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		E1A0A7B4F9B2A90413DC391F /* Shared with the Mac app */ = {
+			isa = PBXGroup;
+			children = (
+				E905F33858C2814E4D672D76 /* AudioCache.swift */,
+				85E00C5665025448324403FC /* LocalPlayer.swift */,
+				B73A92C241CFDADF7AAC39A6 /* NowPlaying.swift */,
+				80D44ACF14802152DD55DFC6 /* OnlinePlayer.swift */,
+				320226D74E8B76988C3FCC8C /* PlayerBridge.swift */,
+				6231B976B84A77285AEB9A1D /* ProviderRuntime.swift */,
+				F3A4D7FAE236E43E5084B65D /* StereoDownmix.swift */,
+				045B15E52CC4BC0878797FE4 /* SurroundPlayback.swift */,
+			);
+			name = "Shared with the Mac app";
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		EB3AE3F2B63F1F7AFD1BB2C6 /* macOS */ = {
+			isa = PBXGroup;
+			children = (
+				E1A0A7B4F9B2A90413DC391F /* Shared with the Mac app */,
+			);
+			path = macOS;
+			sourceTree = "<group>";
+		};
+		F445627DA0DD0026192EE98F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6FBCFF9AD6EF5660A3B48A2E /* Hum.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F8ABEF288E9CC1E1D1881F9F /* Hum */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 92C18D51EB8F9D9623001665 /* Build configuration list for PBXNativeTarget "Hum" */;
+			buildPhases = (
+				AB99A45A5E8C58A9FB291B3E /* Sources */,
+				2321F28EAE7183F30A2A4053 /* Resources */,
+				A1EF5B83FA95366539DCF69E /* Add Hum's page and engines */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Hum;
+			packageProductDependencies = (
+			);
+			productName = Hum;
+			productReference = 6FBCFF9AD6EF5660A3B48A2E /* Hum.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E425939C5CA0C362C19A027F /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					F8ABEF288E9CC1E1D1881F9F = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 11BD23F4FB89262B2E09EB4F /* Build configuration list for PBXProject "Hum" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 351F2304DFCDE3703A604B16;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F445627DA0DD0026192EE98F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F8ABEF288E9CC1E1D1881F9F /* Hum */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		2321F28EAE7183F30A2A4053 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7802E426E244F0B0367B9EBC /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A1EF5B83FA95366539DCF69E /* Add Hum's page and engines */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Add Hum's page and engines";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/assemble-web.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AB99A45A5E8C58A9FB291B3E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A32E1C71A8631D91B11955A2 /* AudioCache.swift in Sources */,
+				8B86E7E51139EE9597B98449 /* AudioSession.swift in Sources */,
+				C52C6C6ACF51FBC710D42AA5 /* CatalystPreview.swift in Sources */,
+				895C018B3F056573EACA00D2 /* HumPhoneApp.swift in Sources */,
+				C4FFCE2BA77EB27E99DCADA3 /* HumViewController.swift in Sources */,
+				BCF774B172BBD5ED0A6D3A3B /* LocalPlayer.swift in Sources */,
+				7E6612839DF9D771E80DE575 /* NowPlaying.swift in Sources */,
+				E4B0271DD45D60DC355D11A0 /* OnlinePlayer.swift in Sources */,
+				EED8675C2B96D432FCA3889C /* Platform.swift in Sources */,
+				6F6C55AAE8D53E7C8A518CD1 /* PlayerBridge.swift in Sources */,
+				933CE9522D051CAC94730383 /* ProviderRuntime.swift in Sources */,
+				D51FD2C9BEDC571A124FEE26 /* StereoDownmix.swift in Sources */,
+				12CC3862D09B859EC7186A20 /* SurroundPlayback.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		C2B017A6FDD7257B610F2439 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.rtensorlabs.hum.ios;
+				PRODUCT_NAME = Hum;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E171F9CBB15F5D158FB049CE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.rtensorlabs.hum.ios;
+				PRODUCT_NAME = Hum;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		E1C8092212C127C6DA913E71 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		E3A474E68BFCF9EEEE0A619B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		11BD23F4FB89262B2E09EB4F /* Build configuration list for PBXProject "Hum" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E3A474E68BFCF9EEEE0A619B /* Debug */,
+				E1C8092212C127C6DA913E71 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		92C18D51EB8F9D9623001665 /* Build configuration list for PBXNativeTarget "Hum" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C2B017A6FDD7257B610F2439 /* Debug */,
+				E171F9CBB15F5D158FB049CE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = E425939C5CA0C362C19A027F /* Project object */;
+}
