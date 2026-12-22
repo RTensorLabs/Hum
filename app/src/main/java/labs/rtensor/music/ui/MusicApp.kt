@@ -1998,6 +1998,8 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             }
             queueTail()
         }
+        val fontScale = LocalDensity.current.fontScale
+        val showsUpNextCard = humShowsUpNextCard(maxHeight, fontScale)
         if (look.hum) Column(Modifier.fillMaxSize().padding(start = gutter, end = gutter, top = 10.dp)) {
             val deck: @Composable (Modifier) -> Unit = { box ->
                 Box(box) {
@@ -2026,38 +2028,43 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             // still change song.
             val bigHeader: @Composable (Modifier) -> Unit = { cover ->
                 Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        deck(cover.width(coverFull).then(verticalSwipe(onUp = open)).semantics {
+                    // The title is measured first, so on a short screen the cover is what shrinks.
+                    BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        deck(cover.width(minOf(coverFull, maxHeight)).then(verticalSwipe(onUp = open)).semantics {
                             customActions = listOf(CustomAccessibilityAction("Show queue") { panelChoice = "queue"; true })
                         })
                     }
                     posterTop()
                 }
             }
-            // Opening Up next, the cover flies up into the thumbnail spot (and back down on closing)
-            // while the titles cross-fade. Reduced motion swaps them at once.
-            if (reduced) { if (panel != "") compactHeader(Modifier) else bigHeader(Modifier) }
-            else SharedTransitionLayout {
-                AnimatedContent(panel != "", label = "now cover", transitionSpec = {
-                    (fadeIn(tween(200, 120)) togetherWith fadeOut(tween(100))).using(SizeTransform(clip = false))
-                }) { compact ->
-                    val cover = Modifier.sharedElement(rememberSharedContentState("now-cover"), this,
-                        boundsTransform = { _, _ -> tween(380, easing = EmphasizedDecelerate) })
-                    if (compact) compactHeader(cover) else bigHeader(cover)
+            // Everything above the controls. It is measured after them and after the card, so they keep
+            // their full height and only the cover gives way.
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                // Opening Up next, the cover flies up into the thumbnail spot (and back down on closing)
+                // while the titles cross-fade. Reduced motion swaps them at once.
+                if (reduced) { if (panel != "") compactHeader(Modifier) else bigHeader(Modifier) }
+                else SharedTransitionLayout {
+                    AnimatedContent(panel != "", label = "now cover", transitionSpec = {
+                        (fadeIn(tween(200, 120)) togetherWith fadeOut(tween(100))).using(SizeTransform(clip = false))
+                    }) { compact ->
+                        val cover = Modifier.sharedElement(rememberSharedContentState("now-cover"), this,
+                            boundsTransform = { _, _ -> tween(380, easing = EmphasizedDecelerate) })
+                        if (compact) compactHeader(cover) else bigHeader(cover)
+                    }
                 }
-            }
-            // The middle: the queue, or (under the big cover) the route and audio notes.
-            // The new middle fades in once the old title has faded out, so the two never overlap mid-flight.
-            AnimatedContent(panel, Modifier.weight(1f).fillMaxWidth(), label = "now middle", transitionSpec = {
-                if (reduced) (EnterTransition.None togetherWith ExitTransition.None)
-                else (fadeIn(tween(220, 140)) togetherWith fadeOut(tween(80)))
-            }) { panel ->
-                if (panel == "queue") HumQueue(upcoming, queueKeys, queueActions, onSkipTo, close, Modifier.fillMaxSize(), queueTail)
-                else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { tailTop() }
+                // The middle: the queue, or (under the big cover) the route and audio notes.
+                // The new middle fades in once the old title has faded out, so the two never overlap mid-flight.
+                AnimatedContent(panel, Modifier.weight(1f).fillMaxWidth(), label = "now middle", transitionSpec = {
+                    if (reduced) (EnterTransition.None togetherWith ExitTransition.None)
+                    else (fadeIn(tween(220, 140)) togetherWith fadeOut(tween(80)))
+                }) { panel ->
+                    if (panel == "queue") HumQueue(upcoming, queueKeys, queueActions, onSkipTo, close, Modifier.fillMaxSize(), queueTail)
+                    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { tailTop() }
+                }
             }
             posterControls()
             // Up next sits under the controls, where the thumb already is.
-            if (panel == "") {
+            if (panel == "" && showsUpNextCard) {
                 Spacer(Modifier.height(12.dp))
                 UpNextCard(upcoming.firstOrNull()?.value ?: state.queue.firstOrNull()?.takeIf { repeatAll && state.queue.size > 1 },
                     upcoming.size, queueNote, verticalSwipe(onUp = open), open)

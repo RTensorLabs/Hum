@@ -55,12 +55,26 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import labs.rtensor.music.data.Track
+
+/**
+ * Whether a player [height] tall has room for the Up next card as well as the title, the controls and a
+ * cover still worth showing. Below that (a phone on its side, a short split-screen window, a small phone
+ * with large text) the card goes; swiping up on the cover still opens Up next.
+ */
+internal fun humShowsUpNextCard(height: Dp, fontScale: Float): Boolean =
+    height >= HumFixedHeight + HumTextHeight * fontScale + HumSmallestCover
+
+/** The player's spacing, seek line, transport and card padding, then the text that grows with the font setting. */
+private val HumFixedHeight = 227.dp
+private val HumTextHeight = 159.dp
+private val HumSmallestCover = 72.dp
 
 /**
  * Under Hum's player controls, within reach of the thumb: what plays next and how many songs wait.
