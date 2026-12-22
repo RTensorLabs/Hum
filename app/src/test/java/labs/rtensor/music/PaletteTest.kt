@@ -78,6 +78,15 @@ class PaletteTest {
         }
     }
 
+    /** "Now playing" and the back arrow sit on the wash. */
+    @Test fun theTopBarReadsOnEveryPlayerWash() {
+        for (palette in PaletteChoice.entries) for (dark in listOf(true, false)) {
+            val look = humLook(dark, palette)
+            val ratio = contrastRatio(look.muted, look.wash)
+            assertTrue("${palette.wire} ${if (dark) "dark" else "light"}: $ratio", ratio >= MinTextContrast)
+        }
+    }
+
     @Test fun aBerrySavedBeforePalettesFollowsThePaletteUntilBerryIsChosenAgain() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("music_library", Context.MODE_PRIVATE)

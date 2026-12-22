@@ -503,9 +503,15 @@ fun MusicApp(
             coverAccent = cover?.accent, darkStatusBar = tones != null, look = state.look, palette = state.palette) {
     SongActionsHost(state, songActions, onSave, onPlay = { play(it, listOf(it)) },
         onArtist = { onQuery(it); onSearch(); page = root }) {
+            // The top of Hum's player is washed in the palette's colour. The bar (and an error shown under it)
+            // takes that colour too, or the wash would start at a hard edge below them.
+            val barLook = LocalLook.current
+            val washed = barLook.hum && page == "now" && tones == null && (state.loadingTrack ?: state.current) != null
+            val barWash by animateColorAsState(if (washed) barLook.wash else barLook.wash.copy(alpha = 0f),
+                tween(if (reduced) 0 else QuickMs), label = "player wash")
             Scaffold(
                 topBar = {
-                    OnPlayerTones(Modifier.background(tones?.top ?: Color.Transparent)) {
+                    OnPlayerTones(Modifier.background(tones?.top ?: barWash)) {
                         val closeSearch: () -> Unit = { searchOpen = false; if (state.query.isNotEmpty()) onQuery(""); keyboard?.hide() }
                         AppHeader(page, searchOpen, onHome = { navigate("home") }, onCloseSearch = closeSearch, onSettings = { navigate("settings") }, onBack = ::goBack) {
                             SearchBar(state, onQuery, onSearch, searchFocus, Modifier.weight(1f), onClose = if (LocalLook.current.hum) closeSearch else null)
@@ -546,6 +552,7 @@ fun MusicApp(
                     if (state.error != null) lastError = state.error
                     AnimatedVisibility(
                         visible = state.error != null,
+                        modifier = Modifier.fillMaxWidth().background(barWash),
                         enter = if (reduced) EnterTransition.None else expandVertically(tween(EnterMs, easing = EmphasizedDecelerate)) + fadeIn(tween(EnterMs, 60)),
                         exit = if (reduced) ExitTransition.None else shrinkVertically(tween(ExitMs, easing = EmphasizedAccelerate)) + fadeOut(tween(120)),
                     ) {
@@ -1812,10 +1819,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
     val look = LocalLook.current
     val ground = when {
         tones != null -> Modifier.background(Brush.verticalGradient(listOf(tones.top, tones.bottom)))
-        look.hum -> {
-            val wash = if (look.dark) Color(0xFF623148) else Color(0xFFEAC9D5)
-            Modifier.background(Brush.verticalGradient(0f to wash, .55f to look.background))
-        }
+        look.hum -> Modifier.background(Brush.verticalGradient(0f to look.wash, .55f to look.background))
         else -> Modifier.background(MaterialTheme.colorScheme.background)
     }
     OnPlayerTones(ground) {

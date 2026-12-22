@@ -57,6 +57,8 @@ internal data class Look(
     val stageMuted: Color,
     /** Raised surfaces (cards, the Soft dock). Only Soft separates it from the page. */
     val surface: Color = background,
+    /** The top of Hum's player, fading into the page. The other looks have none. */
+    val wash: Color = background,
 ) {
     val classic: Boolean get() = choice == LookChoice.CLASSIC
     val room: Boolean get() = choice == LookChoice.ROOM || choice == LookChoice.HUM
@@ -107,7 +109,7 @@ internal fun humLook(dark: Boolean, palette: PaletteChoice = PaletteChoice.DEFAU
         LookChoice.HUM, dark,
         background = page.canvas, panel = page.panel, text = page.ink, muted = page.muted,
         line = page.ink.copy(alpha = .16f).compositeOver(page.canvas),
-        stage = night.frame, stageText = night.ink, stageMuted = night.muted,
+        stage = night.frame, stageText = night.ink, stageMuted = night.muted, wash = page.wash,
     )
 }
 
