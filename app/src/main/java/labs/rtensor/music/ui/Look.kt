@@ -1,5 +1,7 @@
 package labs.rtensor.music.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -15,6 +17,9 @@ import androidx.compose.ui.unit.dp
 import labs.rtensor.music.data.LookChoice
 import labs.rtensor.music.data.PaletteChoice
 import java.util.Locale
+
+/** Draws [Look.cardEdge] around a card filled by hand; a Material Surface takes it as its border instead. */
+internal fun Modifier.cardEdge(look: Look, shape: Shape): Modifier = look.cardEdge?.let { border(it, shape) } ?: this
 
 /** Listening room, dark: near-black ground, a lifted panel, warm paper text and a muted grey. */
 internal val RoomNight = Color(0xFF0F1012)
@@ -65,6 +70,11 @@ internal data class Look(
 
     /** What a settings card is filled with: the page colour in Classic, the lifted panel otherwise. */
     val cardFill: Color get() = when (choice) { LookChoice.CLASSIC -> background; LookChoice.SOFT -> surface; LookChoice.ROOM, LookChoice.HUM -> panel }
+    /**
+     * Light Hum's cards are within 1.05:1 of the page, so a hairline shows where they end. Dark cards and
+     * the other looks already stand apart and have none. It lies outside the fill, so text is unaffected.
+     */
+    val cardEdge: BorderStroke? get() = if (hum && !dark) BorderStroke(1.dp, line) else null
     /** A segmented selector's track, inside a card: set apart from the card in every look. */
     val selectorTrack: Color get() = if (room) background else panel
     /** The selector's outline: the muted text colour, so its boundary stands out 3:1 from the card. */

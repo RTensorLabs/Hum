@@ -159,7 +159,8 @@ internal fun RecapSheet(events: List<PlayEvent>, keepsHistory: Boolean, onDismis
 private fun RecapCard(recap: Recap, period: RecapPeriod, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val since = remember(recap.since) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(recap.since)) }
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceVariant).padding(20.dp)) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(scheme.surfaceVariant).cardEdge(LocalLook.current, shape).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("hum.", fontFamily = HumDisplay, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = scheme.primary, modifier = Modifier.weight(1f))
             Text("${period.label} · from $since", fontSize = 11.sp, color = scheme.onSurfaceVariant)

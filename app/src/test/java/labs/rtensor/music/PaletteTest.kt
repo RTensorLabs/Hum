@@ -1,6 +1,7 @@
 package labs.rtensor.music
 
 import android.content.Context
+import androidx.compose.ui.graphics.SolidColor
 import androidx.test.core.app.ApplicationProvider
 import labs.rtensor.music.data.AccentChoice
 import labs.rtensor.music.data.LibraryStore
@@ -62,6 +63,19 @@ class PaletteTest {
         assertEquals(Cobalt, humAccent(AccentChoice.COBALT, dark = false))
         assertEquals(Moss, humAccent(AccentChoice.MOSS, dark = false))
         assertEquals(Oxblood, humAccent(AccentChoice.OXBLOOD, dark = false))
+    }
+
+    /** Light cards are all but the colour of the page, so their edge is what shows them. */
+    @Test fun lightCardsHaveAnEdgeInEveryPaletteAndDarkOnesNeedNone() {
+        for (palette in PaletteChoice.entries) {
+            val light = humLook(false, palette)
+            val edge = (light.cardEdge!!.brush as SolidColor).value
+            for ((name, ground) in listOf("page" to light.background, "card" to light.panel)) {
+                val ratio = contrastRatio(edge, ground)
+                assertTrue("${palette.wire} edge against the $name: $ratio", ratio >= 1.3)
+            }
+            assertNull(humLook(true, palette).cardEdge)
+        }
     }
 
     @Test fun aBerrySavedBeforePalettesFollowsThePaletteUntilBerryIsChosenAgain() {

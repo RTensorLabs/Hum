@@ -1225,7 +1225,7 @@ private fun SignalOutlineButton(label: String, modifier: Modifier = Modifier, en
 @Composable
 private fun RoomCard(track: Track, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val look = LocalLook.current
-    Column(modifier.clip(look.card).background(look.panel).songClickable(track, onClick = onClick)) {
+    Column(modifier.clip(look.card).background(look.panel).cardEdge(look, look.card).songClickable(track, onClick = onClick)) {
         Artwork(track, Modifier.fillMaxWidth().aspectRatio(1.4f), size = 180.dp)
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
             ScrollingMetadata(track.title, TextStyle(fontFamily = font, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = look.text))
@@ -1734,7 +1734,8 @@ private fun HistoryList(state: MusicState, onPlay: (Track, List<Track>) -> Unit,
 
 @Composable
 private fun StatTile(value: String, label: String, modifier: Modifier = Modifier, small: Boolean = false) {
-    Column(modifier.background(MaterialTheme.colorScheme.surfaceVariant, LocalLook.current.tile).padding(horizontal = 12.dp, vertical = 12.dp)) {
+    val look = LocalLook.current
+    Column(modifier.background(MaterialTheme.colorScheme.surfaceVariant, look.tile).cardEdge(look, look.tile).padding(horizontal = 12.dp, vertical = 12.dp)) {
         Text(value, fontSize = if (small) 15.sp else 22.sp, lineHeight = if (small) 22.sp else 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(label, fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
     }
@@ -3205,7 +3206,7 @@ private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     val look = LocalLook.current
     // Classic: a hairline-bordered square card. Listening room: a rounded panel.
     Surface(shape = look.card, color = look.cardFill, contentColor = MaterialTheme.colorScheme.onSurface,
-        border = if (look.room) null else BorderStroke(.5.dp, MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
+        border = if (look.room) look.cardEdge else BorderStroke(.5.dp, MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
         // Critically damped: the card grows to fit an opened editor without overshooting.
         Column(Modifier.padding(vertical = 4.dp).animateContentSize(animationSpec = if (LocalReducedMotion.current) snap() else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)), content = content)
     }
@@ -3543,7 +3544,7 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit, onRetry: () -> U
     val fill = if (look.soft) scheme.secondaryContainer else look.panel
     val mark = markOn(LocalAccent.current.accent, fill, scheme.onSurface)
     val headline = friendlyError(message)
-    Surface(color = fill, contentColor = scheme.onSurface, shape = if (look.soft) RoundedCornerShape(14.dp) else look.card,
+    Surface(color = fill, contentColor = scheme.onSurface, shape = if (look.soft) RoundedCornerShape(14.dp) else look.card, border = look.cardEdge,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp)) {
             Icon(Icons.Outlined.Warning, "Error", Modifier.padding(top = 1.dp, end = 10.dp).size(20.dp), tint = mark)

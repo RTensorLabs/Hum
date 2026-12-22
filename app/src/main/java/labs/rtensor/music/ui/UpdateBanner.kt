@@ -44,7 +44,8 @@ internal fun UpdateBanner(update: UpdateState, onLater: () -> Unit, onDownload: 
     // Only a tap on Update may open the installer; a download finishing later must not surprise anyone.
     var requested by rememberSaveable(release.version) { mutableStateOf(false) }
     LaunchedEffect(update.apkPath, requested) { if (requested && update.apkPath != null) { requested = false; onInstall() } }
-    Surface(shape = RoundedCornerShape(18.dp), color = scheme.surfaceVariant, contentColor = scheme.onSurface, modifier = modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(18.dp), color = scheme.surfaceVariant, contentColor = scheme.onSurface, border = LocalLook.current.cardEdge,
+        modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Update Hum", Modifier.semantics { heading() }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(update.message.ifBlank { "Version ${release.version} is available." }, fontSize = 13.sp, lineHeight = 19.sp)

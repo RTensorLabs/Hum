@@ -249,7 +249,7 @@ private fun SongGrid(tracks: List<Track>, currentKey: String?, onPlay: (Track) -
         val column = maxWidth - 36.dp
         val inner = RowHeight * rows + 4.dp * (rows - 1)
         // The Listening room sets the grid on a rounded panel; the other looks leave it on the page.
-        val grid = if (look.room) Modifier.fillMaxWidth().height(inner + 12.dp).clip(look.card).background(look.panel).padding(vertical = 6.dp)
+        val grid = if (look.room) Modifier.fillMaxWidth().height(inner + 12.dp).clip(look.card).background(look.panel).cardEdge(look, look.card).padding(vertical = 6.dp)
             else Modifier.fillMaxWidth().height(inner)
         LazyHorizontalGrid(GridCells.Fixed(rows), grid.testTag("shelf:next-up"),
             state = state, flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
