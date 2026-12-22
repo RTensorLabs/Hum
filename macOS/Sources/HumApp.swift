@@ -41,6 +41,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         installMenu()
         createWindow()
         player.didChange = { [weak self] in self?.publishState() }
+        player.didEnd = { [weak self] id in self?.send("localEnded", ["id": id]) }
         online.didChange = { [weak self] in
             guard let self else { return }
             self.send("onlinePlayback", self.online.snapshot())
@@ -232,6 +233,10 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         case "play":
             if online.videoID != nil { online.stop() }
             if let id = command["id"] as? String { player.play(id, then: command["remaining"] as? [String] ?? []) }
+        case "playMatch":
+            // An online song that is also on this Mac: the online queue goes on after it.
+            if online.videoID != nil { online.stop() }
+            if let id = command["id"] as? String { player.playAlone(id) }
         case "playQueued":
             if online.videoID != nil { online.stop() }
             if let index = command["index"] as? Int { player.playQueued(at: index) }

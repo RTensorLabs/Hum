@@ -1003,15 +1003,20 @@ function openOnlineItem(key, element) {
   if (!playable(item)) { openCollection(item); return; }
   if (onlineNow?.key === key) { toggleOnlineSelection(); return; }
   const rows = [...(element?.closest(".provider-list")?.querySelectorAll("[data-q]") || [])]
-    .map(row => onlineItems.get(row.dataset.id)).filter(playable);
-  onlineQueue = rows.length ? rows : [item];
-  onlineIndex = onlineQueue.indexOf(item);
+    .filter(row => playable(onlineItems.get(row.dataset.id)));
+  // A playlist can hold the same song twice: start from the row that was clicked.
+  const clicked = element?.closest(".row, .tile")?.querySelector("[data-q]");
+  onlineQueue = rows.length ? rows.map(row => onlineItems.get(row.dataset.id)) : [item];
+  onlineIndex = rows.includes(clicked) ? rows.indexOf(clicked) : onlineQueue.indexOf(item);
   autoplay.tried.clear();
   startOnlineItem(item);
 }
 
 async function startOnlineItem(item) {
   recordPlay(onlineNow);
+  // The Mac's own copy of the last song stops now, not when the next one has loaded.
+  if (onlineNow?.localID && state.playing) post("toggle");
+  autoplay.waiting = false;
   const selection = {item, key: item.provider + ":" + item.id};
   onlineNow = selection;
   onlinePlayback = {videoId: null, duration: 0, loading: true, position: 0};
@@ -1028,7 +1033,12 @@ async function startOnlineItem(item) {
     if (!id) {
       post("stopOnline");
       const local = state.tracks.find(track => sameRecording(item, {...track, durationMs: track.duration * 1000}));
-      if (local) { post("play", {id: local.id}); return; }
+      if (local) {
+        selection.localID = local.id;
+        rememberOnline(item);
+        post("playMatch", {id: local.id});
+        return;
+      }
       id = recordingMatches.get(item.id);
       if (!id) {
         const result = await providerRequest("youtube", "search-songs", {query: (item.title + " " + item.artist).slice(0, 400)});
@@ -1080,7 +1090,10 @@ function resetOnlineSelection() {
 }
 
 function toggleOnlineSelection() {
-  if (onlineNow?.useAppleMusic && appleMusicPlayback.videoId) {
+  autoplay.waiting = false;
+  if (onlineNow?.localID && !onlinePlayback.error) {
+    post("toggle");
+  } else if (onlineNow?.useAppleMusic && appleMusicPlayback.videoId) {
     post("toggleAppleMusic");
   } else if (onlineNow?.videoId) {
     post("toggleOnline");
@@ -1090,7 +1103,8 @@ function toggleOnlineSelection() {
 }
 
 function stepOnline(step) {
-  if (step === -1 && onlinePlayback.position > 3) { post("seekOnline", {value: 0}); return; }
+  const {position, seekAction} = playbackTimeline();
+  if (step === -1 && position > 3) { post(seekAction, {value: 0}); return; }
   const index = onlineIndex + step;
   if (!onlineQueue[index]) return;
   onlineIndex = index;
@@ -1098,6 +1112,7 @@ function stepOnline(step) {
 }
 
 function onlineCatalogueDuration() {
+  if (onlineNow?.localID) return tracks.get(onlineNow.localID)?.duration || 0;
   return youtubeDurations.get(onlineNow?.videoId) || (onlineNow?.item.durationMs || 0) / 1000;
 }
 
@@ -1153,8 +1168,8 @@ function renderOnlinePlayer() {
   $("nArtist").textContent = error || (loading ? "Loading audio…" : item.artist || "");
   $("nArtist").title = error || item.artist || "";
   $("localSource").hidden = false;
-  $("localSource").textContent = providerNames.youtube;
-  $("localSource").title = "Audio from YouTube Music";
+  $("localSource").textContent = onlineNow.localID ? providerNames.local : providerNames.youtube;
+  $("localSource").title = onlineNow.localID ? "Audio from your imported music" : "Audio from YouTube Music";
   $("nSrc").hidden = true;
   $("nLove").hidden = true;
   $("pp").disabled = loading && !onlineNow.videoId;
@@ -1200,6 +1215,7 @@ window.humUI.youtubeMetadata = ({videoId, durationMs}) => {
   if (onlineNow?.videoId === videoId) playerBar();
 };
 window.humUI.onlineEnded = ({videoId}) => onlineFinished(videoId, false);
+window.humUI.localEnded = ({id}) => { if (onlineNow?.localID === id) stepOnline(1); };
 
 function openCollection(item, radio = false) {
   const origin = view === "onlineCollection" ? collection?.origin || "home" : view;
@@ -1223,7 +1239,8 @@ function roomTrack() {
     const duration = onlineCatalogueDuration() || (playback.source === "preview" ? 0 : playback.duration || 0);
     return {key: onlineNow.key + ":" + (onlineNow.videoId || ""), title: item.title, artist: item.artist || "", item,
       art: image || I.note,
-      source: item.provider === "spotify" ? "Spotify pick · audio from YouTube Music" : "YouTube Music",
+      source: onlineNow.localID ? "Spotify pick · audio from this Mac"
+        : item.provider === "spotify" ? "Spotify pick · audio from YouTube Music" : "YouTube Music",
       playing: playback.playing || playback.loading, videoId: onlineNow.videoId || videoID(item),
       seconds: Math.round(duration)};
   }

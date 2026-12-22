@@ -69,6 +69,9 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
     private var sourceChannels: Int?
 
     private var player: (any TrackPlayback)?
+    /// The song was started for the online queue, which decides what plays after it.
+    private var playsAlone = false
+    var didEnd: ((String) -> Void)?
     private(set) var catalogueRevision = 0
     var position: Double { currentPosition() }
     private var saveTask: Task<Void, Never>?
@@ -140,6 +143,10 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
         queue.insert(contentsOf: remaining.filter { trackIndex(for: $0) != nil }, at: 0)
         if !remaining.isEmpty { scheduleSave() }
         startPlaying(id, recordHistory: true)
+    }
+
+    func playAlone(_ id: String) {
+        startPlaying(id, recordHistory: true, alone: true)
     }
 
     func playQueued(at index: Int) {
@@ -352,7 +359,8 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - Playback Internals
 
-    private func startPlaying(_ id: String, recordHistory: Bool) {
+    private func startPlaying(_ id: String, recordHistory: Bool, alone: Bool = false) {
+        playsAlone = alone
         guard let idx = trackIndex(for: id) else {
             error = "Track not found in library."
             didChange?()
@@ -436,6 +444,14 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
             isPlaying = false
             error = error ?? "Playback ended unexpectedly."
             didChange?()
+            return
+        }
+
+        if playsAlone, let currentID {
+            isPlaying = false
+            currentPlayer.currentTime = 0
+            didChange?()
+            didEnd?(currentID)
             return
         }
 
