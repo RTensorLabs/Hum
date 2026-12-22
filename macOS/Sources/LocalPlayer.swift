@@ -1,4 +1,3 @@
-import AppKit
 import AVFoundation
 import Foundation
 import ImageIO
@@ -93,46 +92,38 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     func importFiles(chooseFolder: Bool = false) {
-        guard importTask == nil, NSApp?.keyWindow?.attachedSheet == nil else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = !chooseFolder
-        panel.canChooseDirectories = chooseFolder
-        panel.allowsMultipleSelection = true
-        if !chooseFolder { panel.allowedContentTypes = [.audio] }
-        panel.prompt = "Import"
-        panel.message = chooseFolder ? "Choose folders containing audio files." : "Choose audio files to add to your Hum library."
-
-        let handleSelection: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            guard response == .OK, !panel.urls.isEmpty else { return }
-            let urls = panel.urls
-            Task { @MainActor [weak self] in
-                if chooseFolder {
-                    let files = await Task.detached(priority: .userInitiated) {
-                        urls.flatMap { directory -> [URL] in
-                            let keys: [URLResourceKey] = [.isRegularFileKey, .contentTypeKey]
-                            guard let contents = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: keys,
-                                    options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
-                            return contents.compactMap { item in
-                                guard let url = item as? URL,
-                                      let values = try? url.resourceValues(forKeys: Set(keys)),
-                                      values.isRegularFile == true, values.contentType?.conforms(to: .audio) == true
-                                else { return nil }
-                                return url
-                            }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-                        }
-                    }.value
-                    if files.isEmpty {
-                        self?.error = "No audio files were found in the selected folders."
-                        self?.didChange?()
-                    } else { self?.startImport(files) }
-                } else { self?.startImport(urls) }
-            }
+        guard importTask == nil else { return }
+        Platform.chooseAudio(folders: chooseFolder) { [weak self] urls in
+            if chooseFolder { self?.importFolders(urls) } else { self?.startImport(urls) }
         }
+    }
 
-        if let window = NSApp?.keyWindow ?? NSApp?.mainWindow {
-            panel.beginSheetModal(for: window, completionHandler: handleSelection)
-        } else {
-            panel.begin(completionHandler: handleSelection)
+    private func importFolders(_ folders: [URL]) {
+        // On iPhone a chosen folder can only be read while its access is held, through the last copy.
+        let opened = folders.filter { $0.startAccessingSecurityScopedResource() }
+        let finish = { opened.forEach { $0.stopAccessingSecurityScopedResource() } }
+        Task { @MainActor [weak self] in
+            let files = await Task.detached(priority: .userInitiated) {
+                folders.flatMap { directory -> [URL] in
+                    let keys: [URLResourceKey] = [.isRegularFileKey, .contentTypeKey]
+                    guard let contents = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: keys,
+                            options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+                    return contents.compactMap { item in
+                        guard let url = item as? URL,
+                              let values = try? url.resourceValues(forKeys: Set(keys)),
+                              values.isRegularFile == true, values.contentType?.conforms(to: .audio) == true
+                        else { return nil }
+                        return url
+                    }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+                }
+            }.value
+            guard let self, !files.isEmpty else {
+                self?.error = "No audio files were found in the selected folders."
+                self?.didChange?()
+                finish()
+                return
+            }
+            self.startImport(files, completion: finish)
         }
     }
 
@@ -505,11 +496,12 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - Import & Metadata
 
-    func startImport(_ urls: [URL]) {
-        guard !urls.isEmpty, importTask == nil else { return }
+    func startImport(_ urls: [URL], completion: (() -> Void)? = nil) {
+        guard !urls.isEmpty, importTask == nil else { completion?(); return }
         importTask = Task { @MainActor [weak self] in
             await self?.processImportedURLs(urls)
             self?.importTask = nil
+            completion?()
         }
     }
 
@@ -603,7 +595,14 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
             if fm.fileExists(atPath: destinationURL.path) {
                 try fm.removeItem(at: destinationURL)
             }
-            try fm.copyItem(at: sourceURL, to: destinationURL)
+            // Coordinated, so a file still in iCloud Drive is downloaded before it is copied.
+            var unavailable: NSError?
+            var copied: Result<Void, Error> = .success(())
+            NSFileCoordinator().coordinate(readingItemAt: sourceURL, error: &unavailable) { url in
+                copied = Result { try fm.copyItem(at: url, to: destinationURL) }
+            }
+            if let unavailable { throw unavailable }
+            try copied.get()
         }.value
     }
 

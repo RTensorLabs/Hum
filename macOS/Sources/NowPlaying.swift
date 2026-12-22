@@ -1,8 +1,8 @@
-import AppKit
+import Foundation
 import MediaPlayer
 
-/// Publishes what the player bar shows to macOS Now Playing and turns media keys,
-/// Control Center and headphone buttons into the same actions as Hum's own controls.
+/// Publishes what the player bar shows to the system's Now Playing and turns media keys,
+/// Control Center, lock screen and headphone buttons into the same actions as Hum's own controls.
 @MainActor
 final class NowPlaying {
     /// A system command: "toggle", "play", "pause", "next", "previous" or "seek" with a position in seconds.
@@ -74,9 +74,8 @@ final class NowPlaying {
             } else if let url = URL(string: source), url.scheme == "https" {
                 data = try? await URLSession.shared.data(from: url).0
             }
-            guard !Task.isCancelled, let data, let image = NSImage(data: data), let self,
+            guard !Task.isCancelled, let data, let artwork = Platform.artwork(data), let self,
                   self.artworkSource == source else { return }
-            let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             self.artwork = artwork
             let center = MPNowPlayingInfoCenter.default()
             if var values = center.nowPlayingInfo {

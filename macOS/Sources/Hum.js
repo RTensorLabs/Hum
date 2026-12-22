@@ -1,5 +1,8 @@
 "use strict";
 
+// The phone page sets this before loading Hum's shared scripts; the Mac page does not.
+const device = globalThis.humDevice || "Mac";
+const onDevice = "On this " + device;
 const post = (action, payload = {}) => {
   if (["play", "playQueued"].includes(action) && onlineNow) {
     resetOnlineSelection();
@@ -36,7 +39,7 @@ const labels = {home: "Home", discover: "Discover", recent: "Recently Played", s
 const icons = {home: "home", discover: "compass", recent: "spark", saved: "heart", albums: "disc",
   artists: "person", songs: "note", settings: "sliders", onlineLibrary: "disc"};
 const albumKey = track => JSON.stringify([track.album || (track.artist ? "Singles" : track.title), track.albumArtist || track.artist]);
-const title = (name, subtitle = "") => `<div class="head"><h1>${esc(name)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div>`;
+function title(name, subtitle = "") { return `<div class="head"><h1>${esc(name)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div>`; }
 const section = (name, contents) => `<section class="sec"><div class="sh"><h2>${esc(name)}</h2></div>${contents}</section>`;
 const back = `<button class="back" data-do="back">${I.back}Back</button>`;
 const count = (n, kind) => n + " " + kind + (n === 1 ? "" : "s");
@@ -104,12 +107,12 @@ function home() {
   if (onlineSource() !== "local") return onlinePage("home", "Home");
   if (!state.tracks.length) {
     return title("Home") + `<section class="empty-home"><div>
-      <h2>Bring your music into Hum</h2><p>Import audio files from your Mac to start listening.</p>
+      <h2>Bring your music into Hum</h2><p>Import audio files from your ${device} to start listening.</p>
       ${importButton}</div></section>`;
   }
   const newest = [...albums.values()].reverse();
   const recentIDs = recent.filter(id => tracks.has(id)).slice(0, 6);
-  return title("Home", "On this Mac")
+  return title("Home", onDevice)
     + section("Recently Added", gallery(newest.slice(0, 7), newest.length >= 5 ? "wall" : "shelf"))
     + (recentIDs.length ? section("Jump Back In", list(recentIDs)) : "")
     + section("Songs", list(state.tracks.slice(-8).reverse().map(track => track.id)));
@@ -158,7 +161,7 @@ function searchView() {
   const matches = (...values) => values.some(value => value?.toLocaleLowerCase().includes(query));
   const matchingAlbums = [...albums.values()].filter(a => matches(a.name, a.artist));
   const matchingSongs = state.tracks.filter(t => matches(t.title, t.artist, t.album));
-  // Typing already searches the online catalogue; the button is only for Mac-only mode, where it does not.
+  // Typing already searches the online catalogue; the button is only for local-only mode, where it does not.
   const typed = $("q").value.trim().slice(0, 400);
   const offerOnline = onlineSource() === "local" && onlineSearch?.query !== typed;
   return title("Search")
@@ -189,8 +192,8 @@ function page() {
 }
 
 function localShelf(which) {
-  if (which === "songs") return state.tracks.length ? section("On this Mac", list(state.tracks.map(t => t.id))) : "";
-  if (which === "albums") return albums.size ? section("On this Mac", gallery([...albums.values()])) : "";
+  if (which === "songs") return state.tracks.length ? section(onDevice, list(state.tracks.map(t => t.id))) : "";
+  if (which === "albums") return albums.size ? section(onDevice, gallery([...albums.values()])) : "";
   return "";
 }
 
@@ -550,7 +553,7 @@ function playerBar() {
   $("nTitle").textContent = track?.title || "Nothing Playing";
   $("nArtist").textContent = track?.artist || "";
   $("nArtist").removeAttribute("title");
-  $("localSource").textContent = "On this Mac";
+  $("localSource").textContent = onDevice;
   $("localSource").hidden = !track || !!state.surroundMode;
   $("localSource").title = state.sourceChannels > 2 ? "Downmix unavailable for this file’s channel layout or decoder." : "";
   $("nSrc").hidden = !track || !state.surroundMode;
@@ -753,9 +756,10 @@ document.addEventListener("click", event => {
   if (action !== "trackMenu" && action !== "onlineMenu") $("pop").hidden = true;
   if (Object.hasOwn(actions, action)) actions[action](element.dataset, element);
 });
+function searchCleared() { go(returnView); }
 $("q").addEventListener("input", () => {
   if ($("q").value.trim()) go("search");
-  else if (view === "search") go(returnView);
+  else if (view === "search") searchCleared();
 });
 $("vol").addEventListener("input", event => setPlayerVolume(event.target.valueAsNumber / 100));
 function seekPointer(event, wave) {
@@ -840,7 +844,7 @@ $("nArt").replaceWith(art);
 const source = document.createElement("span");
 source.id = "localSource";
 source.className = "srcbtn local-source";
-source.textContent = "On this Mac";
+source.textContent = onDevice;
 $("nSrc").before(source);
 $("nSrc").dataset.act = "surround";
 $("nSrc").setAttribute("aria-haspopup", "dialog");

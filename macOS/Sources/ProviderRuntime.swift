@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import WebKit
 
 private final class ProviderTransport: NSObject, URLSessionTaskDelegate {
@@ -17,7 +17,7 @@ private final class ProviderTransport: NSObject, URLSessionTaskDelegate {
 }
 
 @MainActor
-final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate {
+final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private var engine: WKWebView?
     private var enginePage: URL?
     private var engineReady = false
@@ -36,14 +36,10 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     }()
     private var youtubeSession = ""
     private var youtubeCookie: String?
-    private lazy var browserAgent: String = {
-        let version = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")
-            .flatMap(Bundle.init(url:))?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "17.0"
-        return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(version) Safari/605.1.15"
-    }()
+    private let browserAgent = Platform.browserAgent
     private var spotify: WKWebView?
-    private var spotifyWindow: NSWindow?
-    private var youtubeWindow: NSWindow?
+    private var spotifyWindow: SignInWindow?
+    private var youtubeWindow: SignInWindow?
     private var youtubeAccount: WKWebView?
     private var youtubeRestore: Task<Void, Never>?
     private var youtubeRestoreAttempted = false
@@ -53,6 +49,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private var spotifyWaiting: [String: (String, [String: Any])] = [:]
     private let webData = WKWebsiteDataStore.default()
     private var spotifySigningIn = false
+    private var keptInHum: URL?
     var reply: ((String, [String: Any]) -> Void)?
     var youtubeMetadata: (([String: Any]) -> Void)?
     /// Sign-in inside Hum finished: the window closed itself and Settings should verify the account.
@@ -83,6 +80,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         view.customUserAgent = browserAgent
         engine = view
         enginePage = page
+        Platform.keepRunning(view)
         view.navigationDelegate = self
         view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
     }
@@ -172,13 +170,18 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     func connect(_ provider: String) {
         if provider == "spotify" { openSpotify(show: true) }
         if provider == "youtube" {
-            if let youtubeWindow { youtubeWindow.makeKeyAndOrderFront(nil); return }
+            if let youtubeWindow { youtubeWindow.show(); return }
             let view = youtubeAccount ?? browser()
             youtubeAccount = view
             youtubeRestore?.cancel()
             youtubeRestore = nil
             view.load(URLRequest(url: Self.youtubeLogin))
-            youtubeWindow = present(view, title: "Sign in to YouTube Music")
+            youtubeWindow = SignInWindow(view, title: "Sign in to YouTube Music") { [weak self] in
+                guard let self else { return }
+                self.pauseWebPlayback()
+                self.youtubeWindow = nil
+                if let view = self.youtubeAccount { Platform.keepRunning(view) }
+            }
         }
     }
 
@@ -263,6 +266,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         let domain = provider == "spotify" ? "spotify.com" : "youtube.com"
         if provider == "spotify" {
             spotify?.stopLoading()
+            if let spotify { Platform.stopRunning(spotify) }
             spotifyReady = false
             spotify = nil
             spotifyWindow?.close()
@@ -272,6 +276,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             youtubeAccount?.stopLoading()
             youtubeWindow?.close()
             youtubeWindow = nil
+            if let youtubeAccount { Platform.stopRunning(youtubeAccount) }
             youtubeAccount = nil
             youtubeRestore?.cancel()
             youtubeRestore = nil
@@ -286,6 +291,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private func resetYouTube() {
         engine?.stopLoading()
         engine?.configuration.userContentController.removeScriptMessageHandler(forName: "youtube")
+        if let engine { Platform.stopRunning(engine) }
         engine = nil
         engineReady = false
         youtubeSession = ""
@@ -328,6 +334,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         // Google turns away sign-in from a page that does not identify as a full browser.
         view.customUserAgent = browserAgent
         view.navigationDelegate = self
+        Platform.keepRunning(view)
         return view
     }
 
@@ -357,30 +364,6 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
            url.path.hasPrefix("/accounts/") { return true }
         return spotify && ["appleid.apple.com", "account.apple.com", "idmsa.apple.com", "www.facebook.com", "m.facebook.com",
                            "web.facebook.com", "mbasic.facebook.com", "facebook.com"].contains(host)
-    }
-
-    private func present(_ view: WKWebView, title: String) -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 950, height: 690),
-                              styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.title = title
-        window.contentView = view
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        return window
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        let window = notification.object as? NSWindow
-        if window === youtubeWindow {
-            pauseWebPlayback()
-            youtubeWindow = nil
-        }
-        if window === spotifyWindow {
-            spotifyWindow = nil
-            spotifySigningIn = false
-        }
     }
 
     private func finishYouTubeSignIn(_ view: WKWebView) {
@@ -413,9 +396,14 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             if !show { spotify?.load(URLRequest(url: URL(string: "https://open.spotify.com/")!)) }
         }
         if show, let spotify {
-            if let spotifyWindow { spotifyWindow.makeKeyAndOrderFront(nil); return }
+            if let spotifyWindow { spotifyWindow.show(); return }
             spotifySigningIn = true
-            spotifyWindow = present(spotify, title: "Sign in to Spotify")
+            spotifyWindow = SignInWindow(spotify, title: "Sign in to Spotify") { [weak self] in
+                guard let self else { return }
+                self.spotifyWindow = nil
+                self.spotifySigningIn = false
+                if let view = self.spotify { Platform.keepRunning(view) }
+            }
             spotify.load(URLRequest(url: Self.spotifyLogin))
         }
     }
@@ -447,14 +435,28 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         let allowed = Self.signInAllowed(url, spotify: webView === spotify)
         if !allowed, Self.secure(url), action.navigationType == .linkActivated {
             // Help and privacy links leave the sign-in flow: show them in the default browser.
-            NSWorkspace.shared.open(url)
+            Platform.open(url)
         }
         if allowed, action.targetFrame == nil {
             decisionHandler(.cancel)
             webView.load(action.request)
             return
         }
+        if allowed, Platform.opensAppLinks, entersApp(action, in: webView, url: url) {
+            // An iPhone with the Spotify or YouTube app would hand this step of the sign-in to that app.
+            // A page the app itself loads stays in Hum, so load it that way.
+            keptInHum = url
+            decisionHandler(.cancel)
+            webView.load(action.request)
+            return
+        }
         decisionHandler(allowed ? .allow : .cancel)
+    }
+
+    private func entersApp(_ action: WKNavigationAction, in webView: WKWebView, url: URL) -> Bool {
+        guard (webView === spotify ? spotifyWindow : youtubeWindow) != nil, url != keptInHum,
+              action.request.httpMethod == "GET", webView.url?.host != url.host else { return false }
+        return ["open.spotify.com", "music.youtube.com", "www.youtube.com", "m.youtube.com", "youtube.com"].contains(url.host ?? "")
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -480,7 +482,8 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if webView === spotify, (error as NSError).code != NSURLErrorCancelled {
+        // 102: Hum itself stopped this load (see decidePolicyFor), usually to load it another way.
+        if webView === spotify, ![NSURLErrorCancelled, 102].contains((error as NSError).code) {
             drainSpotify("Could not open Spotify. Check your connection and retry.")
         }
     }

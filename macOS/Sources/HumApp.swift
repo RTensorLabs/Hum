@@ -3,18 +3,11 @@ import WebKit
 
 @main
 @MainActor
-final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler {
-    private let player = LocalPlayer()
-    private let providers = ProviderRuntime()
-    private lazy var online = OnlinePlayer(providers: providers)
+final class HumApp: NSObject, NSApplicationDelegate {
     private let appleMusic = AppleMusicPlayer()
-    private let nowPlaying = NowPlaying()
+    private var bridge: PlayerBridge!
     private var window: NSWindow!
     private var webView: WKWebView!
-    private var pageURL: URL!
-    private var ready = false
-    private var publishedCatalogue: Int?
-    private var clock: Timer?
 
     static func main() {
         let app = NSApplication.shared
@@ -37,45 +30,26 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
             NSApp.terminate(nil)
             return
         }
-        self.pageURL = pageURL
-        installMenu()
-        createWindow()
-        player.didChange = { [weak self] in self?.publishState() }
-        online.didChange = { [weak self] in
-            guard let self else { return }
-            self.send("onlinePlayback", self.online.snapshot())
-        }
-        online.didEnd = { [weak self] id in self?.send("onlineEnded", ["videoId": id]) }
-        providers.reply = { [weak self] id, result in self?.send("providerReply", ["id": id, "result": result]) }
-        providers.youtubeMetadata = { [weak self] metadata in
-            if let id = metadata["videoId"] as? String, let ms = metadata["durationMs"] as? Double {
-                self?.online.noteDuration(id, seconds: ms / 1000)
-            }
-            self?.send("youtubeMetadata", metadata)
-        }
-        providers.signedIn = { [weak self] name in self?.send("providerSignedIn", ["provider": name]) }
-        providers.signInProblem = { [weak self] name, message in
-            self?.send("providerSignInProblem", ["provider": name, "message": message])
-        }
+        bridge = PlayerBridge(pageURL: pageURL, player: LocalPlayer())
+        bridge.platformAction = { [weak self] action, command in self?.perform(action, command) ?? false }
+        bridge.pageLoaded = { [weak self] in self?.publishFullScreen() }
+        bridge.onScreen = { [weak self] in self?.window.isVisible ?? false }
+        bridge.morePositions = { [weak self] in ["appleMusicPosition": self?.appleMusic.position ?? 0] }
         appleMusic.didChange = { [weak self] in
             guard let self else { return }
-            self.send("appleMusicPlayback", self.appleMusic.snapshot())
+            self.bridge.send("appleMusicPlayback", self.appleMusic.snapshot())
         }
-        nowPlaying.command = { [weak self] name, position in
-            self?.send("remote", ["command": name, "position": position as Any? ?? NSNull()])
-        }
-        appleMusic.didEnd = { [weak self] id in self?.send("appleMusicEnded", ["videoId": id]) }
-        clock = Timer.scheduledTimer(timeInterval: 0.25, target: self,
-                                     selector: #selector(publishPosition), userInfo: nil, repeats: true)
+        appleMusic.didEnd = { [weak self] id in self?.bridge.send("appleMusicEnded", ["videoId": id]) }
+        installMenu()
+        createWindow()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     private func createWindow() {
         let configuration = WKWebViewConfiguration()
-        configuration.userContentController.add(self, name: "hum")
+        configuration.userContentController.add(bridge, name: "hum")
         webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.navigationDelegate = self
         webView.underPageBackgroundColor = NSColor(srgbRed: 0.141, green: 0.145, blue: 0.153, alpha: 1)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 780),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -96,7 +70,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
                 Task { @MainActor in self?.publishFullScreen() }
             }
         }
-        webView.loadFileURL(pageURL, allowingReadAccessTo: pageURL.deletingLastPathComponent())
+        bridge.load(in: webView)
     }
 
     private func installMenu() {
@@ -138,12 +112,12 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
 
     @objc private func openSettings() {
         window.makeKeyAndOrderFront(nil)
-        if ready { webView.evaluateJavaScript("go('settings')") }
+        if bridge.ready { webView.evaluateJavaScript("go('settings')") }
     }
 
     @objc private func importAudio() {
         if !window.isVisible { window.makeKeyAndOrderFront(nil) }
-        player.importFiles()
+        bridge.player.importFiles()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -152,124 +126,31 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        player.flushPendingChanges()
-    }
-
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(navigationAction.request.url == pageURL ? .allow : .cancel)
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        ready = true
-        publishedCatalogue = nil
-        publishState()
-        send("onlinePlayback", online.snapshot())
-        publishFullScreen()
+        bridge.player.flushPendingChanges()
     }
 
     private func publishFullScreen() {
-        send("fullScreen", ["on": window.styleMask.contains(.fullScreen)])
+        bridge.send("fullScreen", ["on": window.styleMask.contains(.fullScreen)])
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        ready = false
-        webView.reload()
-    }
-
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, message.frameInfo.request.url == pageURL,
-              let command = message.body as? [String: Any],
-              let action = command["action"] as? String else { return }
-
+    /// Actions only the Mac app has: its window's appearance and Apple Music.
+    private func perform(_ action: String, _ command: [String: Any]) -> Bool {
         switch action {
         case "import": importAudio()
-        case "nowPlaying": nowPlaying.update(command)
-        case "importFolder": player.importFiles(chooseFolder: true)
         case "appearance":
             let theme = command["theme"] as? String
             window.appearance = theme == "light" ? NSAppearance(named: .aqua)
                 : theme == "dark" ? NSAppearance(named: .darkAqua) : nil
-        case "provider":
-            guard let name = command["provider"] as? String, let method = command["method"] as? String,
-                  let id = command["id"] as? String, UUID(uuidString: id) != nil else { return }
-            providers.call(name, id: id, method: method, args: command["args"] as? [String: Any] ?? [:])
-        case "connectProvider":
-            if let name = command["provider"] as? String { providers.connect(name) }
-        case "verifyProvider", "disconnectProvider":
-            guard let name = command["provider"] as? String, ["youtube", "spotify"].contains(name),
-                  let id = command["id"] as? String, UUID(uuidString: id) != nil else { return }
-            Task { @MainActor in
-                if action == "verifyProvider" {
-                    await providers.refreshConnection(name, id: id)
-                } else {
-                    await providers.disconnect(name)
-                    send("providerReply", ["id": id, "result": [:] as [String: String]])
-                }
-            }
-        case "playOnline":
-            if let id = command["id"] as? String {
-                player.pauseIfPlaying()
-                online.setVolume(player.snapshot(includeCatalogue: false)["volume"] as? Double ?? 1)
-                online.reportsHistory = command["history"] as? Bool ?? true
-                online.play(id)
-            }
-        case "prefetchOnline":
-            if let id = command["id"] as? String { online.prefetch(id) }
-        case "openLink":
-            // Only song pages on the two catalogues leave Hum, in the default browser.
-            if let text = command["url"] as? String, let url = URL(string: text), url.scheme == "https",
-               url.user == nil, url.port == nil, ["music.youtube.com", "open.spotify.com"].contains(url.host ?? "") {
-                NSWorkspace.shared.open(url)
-            }
-        case "copyText":
-            if let text = command["text"] as? String, text.count <= 512 {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-            }
-        case "stopOnline": online.stop()
-        case "toggleOnline": online.toggle()
-        case "play":
-            if online.videoID != nil { online.stop() }
-            if let id = command["id"] as? String { player.play(id, then: command["remaining"] as? [String] ?? []) }
-        case "playQueued":
-            if online.videoID != nil { online.stop() }
-            if let index = command["index"] as? Int { player.playQueued(at: index) }
-        case "toggle":
-            player.toggle()
-        case "next":
-            player.next()
-        case "previous":
-            player.previous()
-        case "seek":
-            if let value = command["value"] as? Double, value.isFinite { player.seek(value) }
-        case "seekOnline":
-            if let value = command["value"] as? Double, value.isFinite { online.seek(value) }
         case "volume":
-            if let value = command["value"] as? Double, value.isFinite {
-                player.setVolume(value)
-                online.setVolume(value)
-                appleMusic.setVolume(value)
-            }
-        case "surroundMode":
-            if let id = command["id"] as? String, let value = command["value"] as? String,
-               let mode = SurroundMode(rawValue: value) { player.setSurroundMode(mode, for: id) }
-        case "enqueue":
-            if let id = command["id"] as? String { player.enqueue(id, next: command["next"] as? Bool ?? false) }
-        case "remove":
-            if let index = command["index"] as? Int { player.removeFromQueue(at: index) }
-        case "clear": player.clearQueue()
-        case "move":
-            if let from = command["from"] as? Int, let to = command["to"] as? Int {
-                player.moveInQueue(from: from, to: to)
-            }
+            if let value = command["value"] as? Double, value.isFinite { appleMusic.setVolume(value) }
+            return false
         case "playAppleMusic":
             if let videoId = command["id"] as? String,
                let title = command["title"] as? String,
                let artist = command["artist"] as? String {
-                player.pauseIfPlaying()
-                online.stop()
-                appleMusic.setVolume(player.snapshot(includeCatalogue: false)["volume"] as? Double ?? 1)
+                bridge.player.pauseIfPlaying()
+                bridge.online.stop()
+                appleMusic.setVolume(bridge.player.snapshot(includeCatalogue: false)["volume"] as? Double ?? 1)
                 Task { @MainActor in
                     await appleMusic.play(videoId: videoId, title: title, artist: artist)
                 }
@@ -286,7 +167,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
             let prompt = command["silent"] as? Bool != true
             Task { @MainActor in
                 let (authorized, subscribed, hasLibrary, name) = await appleMusic.checkAuthorization(prompt: prompt)
-                send("appleMusicStatus", [
+                bridge.send("appleMusicStatus", [
                     "authorized": authorized,
                     "subscribed": subscribed,
                     "hasLibrary": hasLibrary,
@@ -299,7 +180,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
                let durationMs = command["durationMs"] as? Int {
                 Task { @MainActor in
                     if let result = await appleMusic.searchMatch(title: title, artist: artist, durationMs: durationMs) {
-                        send("appleMusicMatch", [
+                        bridge.send("appleMusicMatch", [
                             "found": result.found,
                             "hasLossless": result.hasLossless,
                             "hasAtmos": result.hasAtmos,
@@ -309,29 +190,8 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
                     }
                 }
             }
-        default: break
+        default: return false
         }
-    }
-
-    private func send(_ method: String, _ value: [String: Any]) {
-        guard ready, let data = try? JSONSerialization.data(withJSONObject: value),
-              let json = String(data: data, encoding: .utf8) else { return }
-        webView.evaluateJavaScript("window.humUI.\(method)(\(json))")
-    }
-
-    private func publishState() {
-        guard ready else { return }
-        let revision = player.catalogueRevision
-        send("update", player.snapshot(includeCatalogue: publishedCatalogue != revision))
-        publishedCatalogue = revision
-    }
-
-    @objc private func publishPosition() {
-        guard ready, window.isVisible else { return }
-        send("tick", [
-            "position": player.position,
-            "onlinePosition": online.position,
-            "appleMusicPosition": appleMusic.position
-        ])
+        return true
     }
 }

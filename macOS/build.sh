@@ -7,7 +7,7 @@ resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources"
 
 # Use the approved prototype's window, styling and icons without its demo catalogue.
-awk '/^<script>/{exit} /^<\/head>/{print "<link rel=\"stylesheet\" href=\"Theme.css\">"; print "<link rel=\"stylesheet\" href=\"Hum.css\">"} {print}' \
+awk '/^<script>/{exit} /^<\/head>/{print "<link rel=\"stylesheet\" href=\"Tokens.css\">"; print "<link rel=\"stylesheet\" href=\"Theme.css\">"; print "<link rel=\"stylesheet\" href=\"Hum.css\">"} {print}' \
     design/hum-mac-discover.html | sed -e 's/<label class="search">/<label class="search-box">/' \
     -e 's|<div class="logo"><svg.*</svg>hum</div>|<div class="logo"><img src="HumMark.png" alt="">hum</div>|' \
     -e 's/<button data-act="nowAlbum"/<button class="cov-btn" data-act="nowAlbum"/' > "$resources/index.html"
@@ -18,10 +18,11 @@ cat >> "$resources/index.html" <<'HTML'
 <script src="Icons.js"></script>
 <script src="Hum.js"></script>
 <script src="Providers.js"></script>
+<script src="Start.js"></script>
 </body>
 </html>
 HTML
-cp Sources/Theme.css Sources/Hum.css Sources/Icons.js Sources/Hum.js Sources/Providers.js "$resources/"
+cp Sources/Tokens.css Sources/Theme.css Sources/Hum.css Sources/Icons.js Sources/Hum.js Sources/Providers.js Sources/Start.js "$resources/"
 mkdir -p "$resources/engine" "$resources/spotify"
 cp ../app/src/main/assets/engine/{index.html,engine.js} "$resources/engine/"
 cp ../app/src/main/assets/spotify/catalogue.js "$resources/spotify/"
@@ -58,7 +59,7 @@ else
 fi
 
 xcrun swiftc -swift-version 5 -O -target "$arch-apple-macosx14.0" \
-    ${dsp_flags[@]+"${dsp_flags[@]}"} Sources/HumApp.swift Sources/LocalPlayer.swift Sources/StereoDownmix.swift \
+    ${dsp_flags[@]+"${dsp_flags[@]}"} Sources/HumApp.swift Sources/Platform.swift Sources/PlayerBridge.swift Sources/LocalPlayer.swift Sources/StereoDownmix.swift \
     Sources/OriginalDownmix.swift Sources/SurroundPlayback.swift Sources/ProviderRuntime.swift Sources/OnlinePlayer.swift \
     Sources/AudioCache.swift Sources/AppleMusicPlayer.swift Sources/NowPlaying.swift -o "$app/Contents/MacOS/Hum"
 codesign --force --sign - "$app"

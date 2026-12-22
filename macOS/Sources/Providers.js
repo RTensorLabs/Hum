@@ -1,6 +1,8 @@
 "use strict";
 
-const providerNames = {local: "On this Mac", youtube: "YouTube Music", spotify: "Spotify"};
+const providerNames = {local: onDevice, youtube: "YouTube Music", spotify: "Spotify"};
+// Lossless Apple Music playback uses Mac-only audio device control.
+const hasAppleMusic = device === "Mac";
 const accentSwatches = {
   auto: "Palette",
   berry: "Berry",
@@ -237,9 +239,9 @@ function settingsPage() {
         `<label class="setting-checkbox"><input type="checkbox" data-setting="autoplay" ${settings.autoplay !== false ? "checked" : ""}> Autoplay similar songs</label>`)
       + row("Surround playback", esc(state.surroundRenderer || "Play a supported surround file to compare listening modes."),
         state.surroundRenderer ? button("surround", "Listening mode", "") : ""),
-    accounts: () => appleMusicAccount() + account("youtube") + account("spotify") +
-      '<p class="snote">Apple Music uses your Mac sign-in. YouTube and Spotify sign in through Hum windows.</p>',
-    appearance: () => row("Mode", "System follows your Mac’s appearance.", pills("theme", appearanceThemes))
+    accounts: () => (hasAppleMusic ? appleMusicAccount() : "") + account("youtube") + account("spotify")
+      + `<p class="snote">${hasAppleMusic ? "Apple Music uses your Mac sign-in. " : ""}YouTube and Spotify sign in through Hum ${hasAppleMusic ? "windows" : "pages"}.</p>`,
+    appearance: () => row("Mode", `System follows your ${device}’s appearance.`, pills("theme", appearanceThemes))
       + row("Palette", esc(palettes[palettePreset()].name + " · " + palettes[palettePreset()].mood))
       + `<div class="palette-grid" role="group" aria-label="Palette">${Object.entries(palettes).map(([id, palette]) => {
         const mode = shownTheme() === "light" ? palette.light : palette.dark;
@@ -255,7 +257,7 @@ function settingsPage() {
       `<div class="sactions">${importButton}${button("importFolder", "Import Folder", "plus")}</div>`),
     privacy: () => `<div class="srow"><label class="setting-checkbox"><input type="checkbox" data-setting="history" ${settings.history ? "checked" : ""}> Keep listening history</label>
       ${button("clearHistory", "Clear History", "")}</div>`,
-    about: () => row("Hum for Mac", "Local playback, YouTube Music and Spotify catalogue browsing.")
+    about: () => row("Hum for " + device, "Local playback, YouTube Music and Spotify catalogue browsing.")
   };
   return title("Settings") + `<div class="stabs" role="tablist" aria-label="Settings section">${sections}</div>
     <div class="scard">${pages[settingsSection]()}</div>`;
@@ -423,7 +425,7 @@ function rememberOnline(item) {
 }
 
 // On-device listening signals, ported from Android's Recommender: what you finish, what you skip, and when.
-// They only rank what YouTube Music suggests; nothing leaves this Mac.
+// They only rank what YouTube Music suggests; nothing leaves this device.
 const playEvents = (preferences.playEvents || []).filter(event => event && /^[A-Za-z0-9_-]{11}$/.test(event.videoId));
 const DAY = 24 * 60 * 60 * 1000;
 const decay = age => Math.exp(-Math.LN2 * Math.max(0, age) / (14 * DAY));
@@ -1033,7 +1035,7 @@ async function startOnlineItem(item) {
       if (!id) {
         const result = await providerRequest("youtube", "search-songs", {query: (item.title + " " + item.artist).slice(0, 400)});
         const match = result.tracks?.find(track => videoID(track) && sameRecording(item, track));
-        if (!match) throw new Error("No matching recording was found on this Mac or YouTube Music.");
+        if (!match) throw new Error("No matching recording was found on this " + device + " or YouTube Music.");
         id = videoID(match);
         if (recordingMatches.size >= 256) recordingMatches.delete(recordingMatches.keys().next().value);
         recordingMatches.set(item.id, id);
@@ -1232,7 +1234,7 @@ function roomTrack() {
   const album = albumFor(track);
   return {key: "local:" + track.id, title: track.title, artist: track.artist || "", track,
     album: album?.name, art: artContents(album), hue: artStyle(album),
-    source: state.surroundMode ? `${state.sourceChannels} channels → Stereo · ${state.surroundMode === "front" ? "Front L/R" : "Downmix"}` : "On this Mac",
+    source: state.surroundMode ? `${state.sourceChannels} channels → Stereo · ${state.surroundMode === "front" ? "Front L/R" : "Downmix"}` : onDevice,
     playing: state.playing, seconds: Math.floor(track.duration || 0)};
 }
 
@@ -1370,7 +1372,7 @@ Object.assign(actions, {
     renderPage();
   },
   connectProvider: ({id}) => {
-    accounts.set(id, "Finish signing in in the " + providerNames[id] + " window.");
+    accounts.set(id, "Finish signing in " + (hasAppleMusic ? "in the " + providerNames[id] + " window." : "on the " + providerNames[id] + " page."));
     if (view === "settings") renderPage();
     post("connectProvider", {provider: id});
   },
@@ -1483,13 +1485,3 @@ $("win").insertAdjacentHTML("beforeend", `
       <div class="btns"><button class="btn" type="submit">Save</button></div>
     </form>
   </dialog>`);
-
-applyAppearance();
-loadOnlineView(view);
-renderPage();
-playerBar();
-// Sign-ins are kept by the Mac between launches; show them as connected again without a prompt.
-post("checkAppleMusic", {silent: true});
-for (const provider of new Set([...(preferences.linked || []), onlineSource()])) {
-  if (providerNames[provider]) accountAction(provider, "verifyProvider", true);
-}
