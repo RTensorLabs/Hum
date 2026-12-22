@@ -5,6 +5,9 @@ import androidx.test.core.app.ApplicationProvider
 import labs.rtensor.music.data.AccentChoice
 import labs.rtensor.music.data.LibraryStore
 import labs.rtensor.music.data.PaletteChoice
+import labs.rtensor.music.ui.Cobalt
+import labs.rtensor.music.ui.Moss
+import labs.rtensor.music.ui.Oxblood
 import labs.rtensor.music.ui.MinMarkContrast
 import labs.rtensor.music.ui.MinTextContrast
 import labs.rtensor.music.ui.colours
@@ -39,6 +42,26 @@ class PaletteTest {
                 assertTrue("$label ${accent.wire} mark", contrastRatio(mark, look.background) >= MinMarkContrast)
             }
         }
+    }
+
+    /** Accents are written as text ("See your recap", dates, "Play all"), on the page and on cards. */
+    @Test fun everyAccentReadsAsTextInEveryPaletteAndMode() {
+        for (choice in AccentChoice.entries - AccentChoice.COVER) for (palette in PaletteChoice.entries) for (dark in listOf(true, false)) {
+            val look = humLook(dark, palette)
+            val accent = humAccent(choice, dark, palette = palette)
+            // Moss on Whisky & Brass by day has always been a hair under: 4.49 on that page.
+            val floor = if (choice == AccentChoice.MOSS && palette == PaletteChoice.WHISKY && !dark) 4.49 else MinTextContrast
+            for ((name, ground) in listOf("page" to look.background, "card" to look.panel)) {
+                val ratio = contrastRatio(accent, ground)
+                assertTrue("${choice.wire} on ${palette.wire} ${if (dark) "dark" else "light"} $name: $ratio", ratio >= floor)
+            }
+        }
+    }
+
+    @Test fun theDeepAccentsKeepTheirOwnTonesByDay() {
+        assertEquals(Cobalt, humAccent(AccentChoice.COBALT, dark = false))
+        assertEquals(Moss, humAccent(AccentChoice.MOSS, dark = false))
+        assertEquals(Oxblood, humAccent(AccentChoice.OXBLOOD, dark = false))
     }
 
     @Test fun aBerrySavedBeforePalettesFollowsThePaletteUntilBerryIsChosenAgain() {

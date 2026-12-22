@@ -102,9 +102,10 @@ internal fun fixedAccent(choice: AccentChoice, dark: Boolean): Color? = when (ch
     AccentChoice.MINT -> if (dark) Color(0xFF77E3B8) else Color(0xFF086746)
     AccentChoice.AMBER -> if (dark) Color(0xFFFFBD69) else Color(0xFF913F00)
     AccentChoice.ACID_GREEN -> if (dark) Color(0xFFBCF600) else Color(0xFF466000)
-    AccentChoice.COBALT -> Cobalt
-    AccentChoice.MOSS -> Moss
-    AccentChoice.OXBLOOD -> Oxblood
+    // The deep three are lifted on dark grounds, where their own tones cannot be read as text.
+    AccentChoice.COBALT -> if (dark) Color(0xFF7487FF) else Cobalt
+    AccentChoice.MOSS -> if (dark) Color(0xFF52A164) else Moss
+    AccentChoice.OXBLOOD -> if (dark) Color(0xFFD57474) else Oxblood
     AccentChoice.INK -> if (dark) Paper else Ink
     AccentChoice.COVER -> null
 }
