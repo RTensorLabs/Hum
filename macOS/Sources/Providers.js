@@ -725,18 +725,31 @@ const emptyMessages = {
 // so a playlist made on another device shows up without a relaunch; the old list stays on screen meanwhile.
 const accountPlaylists = new Map();
 
-function loadAccountPlaylists(source, refresh = false) {
+async function loadAccountPlaylists(source, refresh = false) {
   const previous = accountPlaylists.get(source);
   if (source === "local" || (previous && !refresh) || previous?.loading) return;
   const entry = {loading: true, items: previous?.items || [], at: Date.now()};
   accountPlaylists.set(source, entry);
-  providerRequest(source, "playlists", {}).then(result => {
-    entry.items = (result.playlists || result.items || []).map(item => ({...item, kind: "playlist"}));
-    delete entry.error;
-  }).catch(error => { entry.error = error.message; }).finally(() => {
+  const show = () => { if (accountPlaylists.get(source) === entry && onlineSource() === source) sidebar(); };
+  const loaded = new Map();
+  try {
+    // Spotify answers 50 at a time.
+    for (let page = 0, offset = 0; page < 20; page++) {
+      const result = await providerRequest(source, "playlists", offset ? {offset} : {});
+      if (accountPlaylists.get(source) !== entry) return;
+      for (const item of result.playlists || result.items || []) loaded.set(item.id, {...item, kind: "playlist"});
+      if (!(result.nextOffset > offset)) break;
+      offset = result.nextOffset;
+      if (loaded.size > entry.items.length) { entry.items = [...loaded.values()]; show(); }
+    }
+    entry.items = [...loaded.values()];
+  } catch (error) {
+    entry.error = error.message;
+    if (loaded.size > entry.items.length) entry.items = [...loaded.values()];
+  } finally {
     entry.loading = false;
-    if (accountPlaylists.get(source) === entry && onlineSource() === source) sidebar();
-  });
+    show();
+  }
 }
 
 window.addEventListener("focus", () => {
@@ -756,7 +769,9 @@ function playlistNav() {
     return `<button class="nav" data-do="openOnlineItem" data-id="${esc(key)}" ${current ? 'aria-current="page"' : ""}>
       ${I.note}<span class="t ell">${esc(item.title)}</span></button>`;
   }).join("");
-  const note = entry?.loading && !rows ? '<p class="nav-note">Loading…</p>' : entry?.error && !rows ? '<p class="nav-note">Sign in to see playlists.</p>' : "";
+  const linked = accounts.get(source)?.startsWith("Connected") || preferences.linked?.includes(source);
+  const note = rows ? "" : `<p class="nav-note" role="status">${entry?.loading ? "Loading…" : !linked ? "Sign in to see playlists."
+    : entry?.error ? esc(entry.error) + ' <button class="link" data-do="reloadPlaylists">Retry</button>' : "No playlists yet"}</p>`;
   return rows + note + (source === "youtube" ? `<button class="nav" data-do="newYouTubePlaylist">${I.plus}New Playlist</button>` : "");
 }
 
@@ -1361,7 +1376,7 @@ async function accountAction(provider, action, atLaunch = false) {
     accounts.set(provider, result.name ? "Connected as " + result.name : "Disconnected");
     rememberLinked(provider, Boolean(result.name));
     if (atLaunch) {
-      if (view === "settings") renderPage();
+      if (view === "settings") renderPage(); else sidebar();
       return;
     }
     for (const key of feedPages.keys()) if (key.startsWith(provider + ":")) feedPages.delete(key);
@@ -1426,6 +1441,7 @@ Object.assign(actions, {
     loadAccountPlaylists(onlineSource(), true);
     renderPage();
   },
+  reloadPlaylists: () => { loadAccountPlaylists(onlineSource(), true); sidebar(); },
   openOnlineItem: ({id}, element) => openOnlineItem(id, element),
   playOnlineQueued: ({index}) => {
     index = +index;
