@@ -159,6 +159,9 @@
     const items = preserveOccurrences && kind !== 'track'
       ? (source?.items || []).flatMap(row => collect(row, ['track']).slice(0, 1)).slice(0, 40)
       : collect(kind === 'track' ? data?.trackUnion : source?.items, ['track']).slice(0, 40);
+    // Spotify lists an album's tracks without a cover of their own: they take the album's.
+    const cover = kind === 'album' ? art(data?.albumUnion) : '';
+    if (cover) for (const entry of items) if (!entry.artwork) entry.artwork = cover;
     if (!items.length && !source) throw Error('CATALOGUE_UNAVAILABLE');
     const consumed = Array.isArray(source?.items) ? source.items.length : 0;
     return {items, title: data?.playlistV2?.name || data?.albumUnion?.name || '', skipped: Math.max(0, consumed - items.length), nextOffset: consumed > 0 && Number(source?.totalCount || 0) > offset + consumed ? offset + consumed : -1};
