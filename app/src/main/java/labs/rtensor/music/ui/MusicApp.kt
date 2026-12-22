@@ -956,6 +956,7 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
     // Rows of the song grid that already show stay as they are when "More from your feed" adds songs.
     val batches = remember(state.feed) { GridBatches() }
     PullToRefresh(state.feedBusy && !state.feedAppending, onRefresh) {
+    CompositionLocalProvider(LocalPageGutter provides 20.dp) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)) {
         // The Room look opens on your room: the speakers you are hearing, lit by what plays. Hum starts on the feed.
         if (look.choice == LookChoice.ROOM) item(key = "room") {
@@ -1083,6 +1084,7 @@ private fun PersonalScreen(state: MusicState, onSearch: () -> Unit, onPlay: (Tra
 
     }
     }
+    }
 }
 
 /**
@@ -1146,7 +1148,7 @@ private fun SoftHero(state: MusicState, recent: Track?, recentIsCurrent: Boolean
             Spacer(Modifier.height(20.dp))
             SectionTitle("Recently played")
             Spacer(Modifier.height(16.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LazyRow(Modifier.bleed(LocalPageGutter.current), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = LocalPageGutter.current), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 itemsIndexed(state.history.take(12), key = { i, t -> "$i:${t.libraryKey()}" }) { _, track ->
                     MediaCard(track.title, track.artist, track, 142.dp) { onPlay(track, listOf(track)) }
                 }
@@ -1462,6 +1464,7 @@ private fun ExploreScreen(state: MusicState, content: ExploreShelves, tab: Strin
 private fun ProviderHome(state: MusicState, onEntry: (FeedEntry) -> Unit, onRefresh: () -> Unit, onMore: () -> Unit, title: String = "For your ears", listState: LazyListState = rememberLazyListState(), active: Boolean = true, showTitle: Boolean = true, expanded: Boolean = false) {
     PrefetchArtwork(state.feed.flatMap { it.items.take(4).map(FeedEntry::artwork) }.take(12), 140.dp, diskOnly = true)
     PullToRefresh(state.feedBusy && !state.feedAppending, onRefresh) {
+    CompositionLocalProvider(LocalPageGutter provides 24.dp) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         if (showTitle || state.homeFilters.isNotEmpty() || state.feedBusy && !state.feedAppending) item(key = "title") {
             Column {
@@ -1484,6 +1487,7 @@ private fun ProviderHome(state: MusicState, onEntry: (FeedEntry) -> Unit, onRefr
         }
         if (state.feed.isEmpty() && !state.feedBusy && state.feedError == null) item(key = "empty") { EmptyState("More music awaits", "Pull down to load discoveries from ${state.recommendationEngine.label}.", Glyph.Compass) }
         item(key = "feed-tail") { FeedContinuation(state, active, onMore) }
+    }
     }
     }
 }
@@ -1626,6 +1630,12 @@ private fun SegmentedTabs(labels: List<String>, position: Float, onSelect: (Int)
     val look = LocalLook.current
     BoxWithConstraints(Modifier.fillMaxWidth().height(52.dp).background(look.selectorTrack, pill).border(1.dp, look.selectorEdge, pill).padding(2.dp).selectableGroup()) {
         val slot = maxWidth / labels.size
+        // Every label fits its slot: at large text or on a narrow phone the type shrinks instead of clipping.
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val labelStyle = LocalTextStyle.current.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        val widest = remember(labels, labelStyle) { labels.maxOf { measurer.measure(it, labelStyle, maxLines = 1).size.width } }
+        val room = with(LocalDensity.current) { (slot - 24.dp).toPx() }
+        val labelSize = if (widest > room && widest > 0) (14f * room / widest).coerceAtLeast(9f).sp else 14.sp
         Box(Modifier.offset(x = slot * position.coerceIn(0f, labels.lastIndex.toFloat())).width(slot).fillMaxHeight()
             .graphicsLayer { shadowElevation = 3.dp.toPx(); shape = pill; clip = true }
             .background(look.selectorThumb, pill))
@@ -1636,7 +1646,7 @@ private fun SegmentedTabs(labels: List<String>, position: Float, onSelect: (Int)
                 val chosen = abs(position - index) < .5f
                 Box(Modifier.weight(1f).fillMaxHeight().clip(pill).clickable(role = Role.Tab) { onSelect(index) }
                     .semantics { contentDescription = label; selected = chosen }, contentAlignment = Alignment.Center) {
-                    Text(label, fontSize = 14.sp, fontWeight = if (closeness > .5f) FontWeight.SemiBold else FontWeight.Medium, color = color, maxLines = 1)
+                    Text(label, fontSize = labelSize, fontWeight = if (closeness > .5f) FontWeight.SemiBold else FontWeight.Medium, color = color, maxLines = 1)
                 }
             }
         }
@@ -3335,7 +3345,7 @@ private fun MiniPlayer(state: MusicState, onOpen: () -> Unit, onToggle: () -> Un
                     val dockMuted = if (look.hum) look.muted else look.stageMuted
                     // The accent bar: square in Classic, a lit pill with a soft glow in the Listening room;
                     // Soft shows the artwork instead.
-                    if (look.soft) Artwork(shown, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)), size = 44.dp)
+                    if (look.soft || look.hum) Artwork(shown, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)), size = 44.dp)
                     else if (look.classic) Box(Modifier.size(width = 8.dp, height = 40.dp).background(LocalAccent.current.onDock))
                     // No glow: the row clips it to a hard-edged rectangle.
                     else Box(Modifier.size(width = 8.dp, height = 40.dp).clip(RoundedCornerShape(4.dp))

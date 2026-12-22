@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,13 +43,25 @@ internal val LocalFeedSectionOpen = staticCompositionLocalOf<(FeedSection?) -> U
 internal val LocalPlaySongs = staticCompositionLocalOf<(Track, List<Track>) -> Unit> { { _, _ -> } }
 internal val LocalHomeFilterSelect = staticCompositionLocalOf<(String?) -> Unit> { {} }
 
+/** The page's side margin. Rows that scroll sideways run through it to the screen edge and rest on it. */
+internal val LocalPageGutter = compositionLocalOf { 0.dp }
+
+/** Widens a row by the page margin on both sides, so its items slide off the screen edge instead of stopping at the margin. */
+internal fun Modifier.bleed(gutter: Dp): Modifier = if (gutter == 0.dp) this else layout { measurable, constraints ->
+    val extra = gutter.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(
+        minWidth = if (constraints.hasBoundedWidth) constraints.minWidth + extra else constraints.minWidth,
+        maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + extra else constraints.maxWidth))
+    layout((placeable.width - extra).coerceAtLeast(0), placeable.height) { placeable.place(-extra / 2, 0) }
+}
+
 @Composable
 internal fun ProviderFilters(state: MusicState) {
     // Hum is music only: YouTube Music's Podcasts chip is left out.
     val filters = state.homeFilters.filterNot { it.contains("podcast", ignoreCase = true) }
     if (filters.isEmpty()) return
     val select = LocalHomeFilterSelect.current
-    LazyRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(Modifier.fillMaxWidth().padding(top = 12.dp).bleed(LocalPageGutter.current), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = LocalPageGutter.current), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { FilterChip(state.homeFilter == null, { select(null) }, label = { Text("All") }) }
         itemsIndexed(filters, key = { i, title -> "$i:$title" }) { _, title ->
             FilterChip(state.homeFilter == title, { select(title) }, label = { Text(title) })
@@ -77,7 +90,7 @@ internal fun LazyListScope.providerShelves(sections: List<FeedSection>, onEntry:
                 }
             }
             if (section.title.equals("Speed dial", ignoreCase = true)) SpeedDial(section.items, onEntry)
-            else if (section.items.all { it.kind == "browse" }) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            else if (section.items.all { it.kind == "browse" }) LazyRow(Modifier.bleed(LocalPageGutter.current), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = LocalPageGutter.current), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(section.items, key = { i, entry -> "$i:${entry.id}" }) { _, entry ->
                     OutlinedButton(onClick = { onEntry(entry) }, shape = LocalLook.current.card) { Text(entry.title, maxLines = 1) }
                 }
@@ -85,7 +98,7 @@ internal fun LazyListScope.providerShelves(sections: List<FeedSection>, onEntry:
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val width = minOf(maxWidth, 310.dp)
                     val rowHeight = 24.5.dp + maxOf(48.dp, (35 * LocalDensity.current.fontScale + 3).dp)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    LazyRow(Modifier.bleed(LocalPageGutter.current), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = LocalPageGutter.current), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         itemsIndexed(songs.chunked(4), key = { i, _ -> i }) { _, group ->
                             Column(Modifier.width(width)) {
                                 repeat(4) { index ->
@@ -97,7 +110,7 @@ internal fun LazyListScope.providerShelves(sections: List<FeedSection>, onEntry:
                         }
                     }
                 }
-            } else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            } else LazyRow(Modifier.bleed(LocalPageGutter.current), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = LocalPageGutter.current), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(section.items, key = { i, entry -> "$i:${entry.id}" }) { _, entry ->
                     val song = entry.takeIf { it.videoId.isNotBlank() || it.kind == "spotify_track" }?.asTrack()
                     val artwork = song ?: Track(entry.id, entry.title, entry.subtitle, "", entry.artwork)

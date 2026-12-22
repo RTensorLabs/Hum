@@ -17,6 +17,9 @@ All notable changes to Hum. Newest first. Every release adds an entry here and u
 - History no longer crashes when two days share a label, and “Yesterday” is the day before today.
 - Playlist files: a “%” in a file name is read as written, a name in a playlist means the file beside it first, and an XSPF playlist with markup inside a title imports.
 - Changing or clearing the lossless folder keeps saved songs from that folder playable.
+- Rows that scroll sideways on Home and Explore run to the edge of the screen instead of stopping at the margin.
+- The Library tabs fit at large text sizes: “Downloads” no longer touches the edge or clips.
+- The mini player shows the song’s cover.
 
 ### Security
 - Another app on the phone can no longer pose as Hum to control playback or read the library.

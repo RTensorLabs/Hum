@@ -338,7 +338,7 @@ private fun Tile(track: Track, onClick: () -> Unit) {
 @Composable
 private fun MixRow(mixes: List<HomeMix>, onPlay: (HomeMix) -> Unit) {
     val state = rememberLazyListState()
-    LazyRow(Modifier.fillMaxWidth().testTag("shelf:mixes"), state = state, flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
+    LazyRow(Modifier.fillMaxWidth().bleed(LocalPageGutter.current).testTag("shelf:mixes"), state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = LocalPageGutter.current), flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(mixes, key = { _, m -> m.key }, contentType = { _, _ -> "mix" }) { _, mix -> MixCard(mix) { onPlay(mix) } }
     }
