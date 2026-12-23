@@ -50,7 +50,7 @@ internal object SpotifyRecordingMatch {
     private val letters = mapOf("ø" to "o", "ł" to "l", "đ" to "d", "ß" to "ss", "æ" to "ae", "œ" to "oe", "&" to " and ")
     private val decoration = Regex("(?i)\\b(official|audio|video|lyrics?|visuali[sz]er|hd|hq)\\b")
     /** A film credit, (From "KING") or - From "KING": one service adds it to a song's title where the other leaves it out. */
-    private val film = Regex("(?i)\\s*(?:[(\\[]\\s*from\\s+[\"“”]?([^)\\]\"“”]*)[^)\\]]*[)\\]]|[-–—]\\s*from\\s+[\"“”'‘’]([^\"“”]*).*$)")
+    private val film = Regex("(?i)\\s*(?:[(\\[]\\s*from\\s+[\"“”]?([^)\\]\"“”]*)([^)\\]]*)[)\\]]|[-–—]\\s*from\\s+[\"“”'‘’]([^\"“”]*)(.*)$)")
     /** A guest named in the title. The other service may name them with the artists instead, but has to name them. */
     private val guest = Regex("(?i)\\s*(?:[(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with)\\s+([^)\\]]*)[)\\]]|\\s(?:feat\\.?|ft\\.|featuring)\\s+(.*)$)")
     private val names = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|and|with|x)\\s+|[,;&]")
@@ -67,9 +67,14 @@ internal object SpotifyRecordingMatch {
         for ((from, to) in letters) value = value.replace(from, to)
         return value.replace(punctuation, " ").trim()
     }
-    private fun credit(pattern: Regex, s: String) = pattern.find(s)?.let { it.groupValues[1] + it.groupValues[2] }.orEmpty()
+    private fun filmOf(s: String) = film.find(s)?.let { text(it.groupValues[1] + it.groupValues[3]) }.orEmpty()
+    /** Without the film's name. What follows it stays: (From "KING"/Arabic Version) is another version. */
+    private fun withoutFilm(s: String) = s.replace(film) {
+        val rest = (it.groupValues[2] + it.groupValues[4]).trim(' ', '"', '“', '”', '/', '-', '|')
+        if (rest.isEmpty()) " " else " - $rest"
+    }
     private fun version(s: String) = text(s).let { value -> editions.filter { it.second.containsMatchIn(value) }.map { it.first }.toSet() }
-    private fun title(s: String) = text(s.replace(guest, " ").replace(film, " ").replace(decoration, " ")).replace(Regex("\\bremastered\\b"), "remaster")
+    private fun title(s: String) = text(withoutFilm(s.replace(guest, " ")).replace(decoration, " ")).replace(Regex("\\bremastered\\b"), "remaster")
     private fun unlabelled(s: String) = s.replace(part) { if (label.matches(it.groupValues[1] + it.groupValues[2])) "" else it.value }
     private fun artists(s: String) = s.split(names).map { text(it).removeSuffix(" topic").removePrefix("the ").trim() }.filter { it.isNotEmpty() }
     private fun words(s: String) = s.split(' ').toSet()
@@ -81,7 +86,7 @@ internal object SpotifyRecordingMatch {
     }
     private fun guestsNamed(title: String, otherTitle: String, otherArtist: String): Boolean {
         val other = " ${text("$otherTitle $otherArtist")} "
-        return artists(credit(guest, title)).all { " $it " in other }
+        return artists(guest.find(title)?.let { it.groupValues[1] + it.groupValues[2] }.orEmpty()).all { " $it " in other }
     }
     /** "Dave Brubeck" and "The Dave Brubeck Quartet", but never a tribute act. */
     private fun sameAct(a: String, b: String): Boolean {
@@ -108,17 +113,17 @@ internal object SpotifyRecordingMatch {
         candidate.title, candidate.artist, candidate.durationMs)
     fun near(aTitle: String, aArtist: String, aDuration: Long, bTitle: String, bArtist: String, bDuration: Long): Boolean {
         if (!comparable(aTitle, aArtist, aDuration, bTitle, bArtist, bDuration, (aDuration * .03).toLong().coerceIn(4000, 8000))) return false
-        val a = unlabelled(aTitle); val b = unlabelled(bTitle)
+        val a = unlabelled(withoutFilm(aTitle)); val b = unlabelled(withoutFilm(bTitle))
         return version(a) == version(b) && sameTitle(title(a), title(b)) &&
             artists(aArtist).any { x -> artists(bArtist).any { sameAct(x, it) } }
     }
     private fun comparable(aTitle: String, aArtist: String, aDuration: Long, bTitle: String, bArtist: String, bDuration: Long, tolerance: Long): Boolean {
         if (aDuration <= 0 || bDuration <= 0 || aArtist.isBlank() || bArtist.isBlank() || abs(aDuration - bDuration) > tolerance) return false
-        val aFilm = text(credit(film, aTitle)); val bFilm = text(credit(film, bTitle))
+        val aFilm = filmOf(aTitle); val bFilm = filmOf(bTitle)
         if (aFilm.isNotEmpty() && bFilm.isNotEmpty() && aFilm != bFilm) return false
         return guestsNamed(aTitle, bTitle, bArtist) && guestsNamed(bTitle, aTitle, aArtist)
     }
     /** A second, shorter search for when the full title and every artist found nothing. */
-    fun plainQuery(item: SpotifyItem): String = unlabelled(item.title).replace(guest, " ").replace(film, " ").trim() + " " +
+    fun plainQuery(item: SpotifyItem): String = unlabelled(withoutFilm(item.title.replace(guest, " "))).trim() + " " +
         item.artist.substringBefore(", ").trim()
 }

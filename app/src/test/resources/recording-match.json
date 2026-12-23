@@ -6,7 +6,7 @@
   ["Empire State Of Mind", "JAŸ-Z, Alicia Keys", 276920, "Empire State Of Mind", "JAY-Z, Alicia Keys", 277000, "exact"],
   ["Come Together - Remastered 2009", "The Beatles", 259946, "Come Together (2009 Remaster)", "The Beatles", 260000, "exact"],
   ["Get Lucky (Radio Edit) [feat. Pharrell Williams and Nile Rodgers]", "Daft Punk, Pharrell Williams, Nile Rodgers", 247632, "Get Lucky (Radio Edit) (feat. Pharrell Williams & Nile Rodgers)", "Daft Punk", 248000, "exact"],
-  ["Let It Go - From \"Frozen\"/Soundtrack Version", "Idina Menzel, Disney", 223840, "Let It Go (From \"Frozen\")", "Idina Menzel", 224000, "exact"],
+  ["Let It Go - From \"Frozen\"/Soundtrack Version", "Idina Menzel, Disney", 223840, "Let It Go (From \"Frozen\")", "Idina Menzel", 224000, "near"],
   ["Paint It, Black", "The Rolling Stones", 202266, "Paint It Black", "The Rolling Stones", 203000, "exact"],
   ["Stayin Alive", "Bee Gees", 285373, "Stayin' Alive", "Bee Gees", 285000, "exact"],
   ["EARFQUAKE", "Tyler, The Creator", 190072, "EARFQUAKE", "Tyler, The Creator", 190000, "exact"],
@@ -28,5 +28,8 @@
   ["So What", "P!nk", 215160, "So What", "Miles Davis", 215000, "no"],
   ["Fast Car", "Luke Combs", 265284, "Fast Car", "Tracy Chapman", 266000, "no"],
   ["Hallelujah", "Jeff Buckley", 413813, "Hallelujah (Acoustic)", "Jeff Buckley", 413000, "no"],
-  ["Circle of Life", "Carmen Twillie, Lebo M.", 239146, "Circle of Life (From \"The Lion King\")", "Carmen Twillie, Lebo M.", 239000, "exact"]
+  ["Circle of Life", "Carmen Twillie, Lebo M.", 239146, "Circle of Life (From \"The Lion King\")", "Carmen Twillie, Lebo M.", 239000, "exact"],
+  ["Let It Go - From \"Frozen\"/Soundtrack Version", "Idina Menzel, Disney", 223840, "Let It Go (From \"Frozen\"/Soundtrack Version)", "Idina Menzel", 224000, "exact"],
+  ["Vailiyaan de Sardaar - From \"Avengers: Doomsday”/Hindi Single Version", "Shashwat Sachdev, Token", 200000, "Vailiyaan de Sardaar (From \"Avengers: Doomsday\")", "Shashwat Sachdev", 200000, "no"],
+  ["The End Of The World - From “Avengers: Doomsday”", "SIENNA SPIRO", 200000, "The End Of The World (From \"Avengers: Doomsday\")", "SIENNA SPIRO", 200000, "exact"]
 ]
