@@ -2,6 +2,26 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.22 (versionCode 66)
+
+### Fixed
+- Music goes on after the app is swiped away: playlists longer than 100 songs play to the end, and radio keeps adding songs.
+- Spotify songs find their YouTube recording by rules that work for any song: title, artists, version, film, language and length. Classical pieces match however each service writes the title.
+- Hum no longer plays another remix, concert, part or performer than the one you chose.
+- When YouTube refuses a recording, Hum looks for another one, and a song nobody can play is skipped.
+- Spotify: recommendations no longer get stuck, and pull to refresh asks Spotify again.
+- Spotify: search shows an artist’s newest songs, and playlists.
+- Playlists longer than 100 songs open whole, and Retry loads the page that was missed.
+- The player shares the spare height on tall phones, with no gap at the bottom.
+- Imported files you remove no longer play from a list that was waiting.
+- Interrupted downloads are cleaned up.
+
+### Security
+- Hum’s data is left out of backups and transfers to a new phone, and logs no longer name what you play.
+
+### Known
+- YouTube does not play some recordings to signed-out players, children’s songs among them. Hum says so, or skips them in a queue.
+
 ## 0.4.0-beta.21 (versionCode 65)
 
 ### Fixed
