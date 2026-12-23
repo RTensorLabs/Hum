@@ -126,7 +126,7 @@ class SpotifyRecommendationsTest {
         val wrong = (0 until cases.length()).map(cases::getJSONArray).mapNotNull { c ->
             val song = SpotifyItem(first.id, "track", c.getString(0), c.getString(1), "", c.getLong(2))
             val other = youtube.copy(title = c.getString(3), artist = c.getString(4), durationMs = c.getLong(5))
-            val found = when { SpotifyRecordingMatch.matches(song, other) -> "exact"; SpotifyRecordingMatch.best(song, listOf(other)) != null -> "close"; else -> "no" }
+            val found = SpotifyRecordingMatch.closest(song, listOf(other)).let { if (it == null) "no" else if (it.exact) "exact" else if (it.sure) "close" else "doubtful" }
             if (found == c.getString(6)) null else "$found instead of $c"
         }
         assertEquals("", wrong.joinToString("\n"))
@@ -246,5 +246,19 @@ class SpotifyRecommendationsTest {
         assertEquals(copies[1].id, two.id); assertEquals(two, matcher.match(song)); assertEquals(2, searches)
         assertTrue(matcher.refuse(two)); assertFalse("it stops looking after a few", matcher.refuse(matcher.match(song)!!))
         assertFalse("a song that was not matched has nothing to refuse", matcher.refuse(song.track()))
+        matcher.accountChanged(); assertEquals("another account may play them", copies[0].id, matcher.match(song.copy(id = "U".repeat(22)))?.id)
+    }
+    @Test fun aSongThatAsksForASignInIsPassedOverButKeepsItsRecording() {
+        fun problem(code: String) = java.io.IOException(labs.rtensor.music.data.SourceException(code, "message"))
+        val songs = labs.rtensor.music.playback.UnplayableSongs
+        assertTrue(songs.isAboutTheSong(problem("AUTH_REQUIRED"))); assertFalse(songs.isAboutTheRecording(problem("AUTH_REQUIRED")))
+        assertTrue(songs.isAboutTheSong(problem("PLAYER_REJECTED"))); assertTrue(songs.isAboutTheRecording(problem("PLAYER_REJECTED")))
+        for (code in listOf("NETWORK", "FORMAT_CHANGED")) assertFalse(songs.isAboutTheSong(problem(code)))
+    }
+    @Test fun aDoubtfulRecordingFoundWhileASearchFailedIsNotKept() = runBlocking {
+        val song = first.copy(id = "T".repeat(22)); val cut = youtube.copy(durationMs = song.durationMs + 15_000); var offline = true
+        val matcher = SpotifyTrackMatcher(context, { listOf(cut) }, videos = { if (offline) throw java.io.IOException("offline") else listOf(youtube.copy(id = "yt:" + "K".repeat(11))) })
+        assertEquals(cut.id, matcher.match(song)?.id); offline = false
+        assertEquals("yt:" + "K".repeat(11), matcher.match(song)?.id)
     }
 }

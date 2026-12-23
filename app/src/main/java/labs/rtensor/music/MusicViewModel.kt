@@ -276,9 +276,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val downloadsHolder = labs.rtensor.music.data.Downloads.get(application)
+    private val downloadsChanged: () -> Unit = { mutable.update { it.copy(downloads = downloadsHolder.store.all) } }
     private var reportedDownloadFailures: Set<String> = emptySet()
     init {
-        downloadsHolder.onChange = { mutable.update { it.copy(downloads = downloadsHolder.store.all) } }
+        downloadsHolder.onChange = downloadsChanged
         mutable.update { it.copy(downloads = downloadsHolder.store.all) }
         viewModelScope.launch {
             downloadsHolder.manager.progress.collect { progress ->
@@ -331,6 +332,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             youtube.runtime.account.collect { account ->
                 val changed = account.connected != mutable.value.account.connected || account.revision != mutable.value.account.revision
                 if (changed) {
+                    spotifyMatches.accountChanged()
                     playlistEpoch++; playlistsJob?.cancel(); playlistJob?.cancel(); playlistMutation?.cancel()
                     if (mutable.value.playlistImport.visible) playlistImporter.accountChanged()
                     mutable.update { it.copy(playlists = devicePlaylists.lists(), playlistSelection = null, playlistTracks = emptyList(),
@@ -844,8 +846,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         mutablePosition.value = startPositionMs
         mutable.update { it.copy(current = track, loadingTrack = null, error = null, errorDiagnostic = "", queue = ordered, queueIndex = selectedIndex, positionMs = startPositionMs, durationMs = 0) }
         radio?.reset()
-        radio?.follow(if (ordered === part && part.size < list.size) list.subList(queueStart(list, track) + part.size, list.size) else emptyList())
         c.setMediaItems(items, selectedIndex, startPositionMs)
+        radio?.follow(if (ordered === part && part.size < list.size) list.subList(queueStart(list, track) + part.size, list.size) else emptyList(), after = part.lastOrNull())
         c.prepare()
         c.play()
         // A single song starts radio from the selected recommendation provider.
@@ -1310,7 +1312,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         controller?.removeListener(listener)
         controllerFuture?.let(MediaController::releaseFuture)
         controller = null; controllerFuture = null
-        downloadsHolder.onChange = {}
+        // A new screen may already be listening.
+        if (downloadsHolder.onChange === downloadsChanged) downloadsHolder.onChange = {}
         super.onCleared()
     }
 }

@@ -29,8 +29,9 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
         if (cached != null && now() - cached.optLong("time") in 0..TTL && before != null && before.source == Source.YOUTUBE && before.id !in unwanted &&
             SpotifyRecordingMatch.best(item, listOf(before)) != null) return@withLock before.copy(spotifyId = item.id)
         slots.withPermit {
-            val found = find(item, unwanted)?.copy(spotifyId = item.id)
-            if (found != null) {
+            val (match, complete) = find(item, unwanted)
+            val found = match?.copy(spotifyId = item.id)
+            if (found != null && complete) {
                 // Cache catalogue matches, never expiring media URLs or account credentials.
                 if (prefs.all.size >= 256 && !prefs.contains(item.id)) {
                     prefs.all.entries.minByOrNull { runCatching { JSONObject(it.value as String).optLong("time") }.getOrDefault(0L) }
@@ -41,18 +42,19 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
             found
         }
     }
-    /** Searches until a recording leaves no doubt; a doubtful one is only played when no search finds better. */
-    private suspend fun find(item: SpotifyItem, unwanted: Set<String>): Track? {
+    /** Searches until a recording leaves no doubt; a doubtful one is only played when no search finds better. The answer is
+     *  incomplete, and not worth keeping, when a search failed before the doubt was gone. */
+    private suspend fun find(item: SpotifyItem, unwanted: Set<String>): Pair<Track?, Boolean> {
         val full = "${item.title} ${item.artist}".trim(); val plain = SpotifyRecordingMatch.plainQuery(item)
         val searches = listOfNotNull<suspend () -> List<Track>>({ search(full) }, if (plain == full) null else ({ search(plain) }), { videos(plain) })
         val seen = mutableListOf<Track>(); var closest: SpotifyRecordingMatch.Match? = null
         for (next in searches) {
-            val results = try { next() } catch (e: CancellationException) { throw e } catch (e: Exception) { if (closest == null) throw e else break }
+            val results = try { next() } catch (e: CancellationException) { throw e } catch (e: Exception) { if (closest == null) throw e else return closest.track to false }
             seen += results.filter { it.source == Source.YOUTUBE && it.id !in unwanted }
             closest = SpotifyRecordingMatch.closest(item, seen)
             if (closest?.sure == true) break
         }
-        return closest?.track
+        return closest?.track to true
     }
     /** YouTube would not play [match]. Returns whether it is worth looking for another recording of the song. */
     fun refuse(match: Track): Boolean {
@@ -61,6 +63,8 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
         prefs.edit().remove(match.spotifyId).apply()
         return all.size < MOST_REFUSED
     }
+    /** What YouTube refuses can change with the account. */
+    fun accountChanged() = refused.clear()
     suspend fun matches(items: List<SpotifyItem>): List<Track> = coroutineScope {
         items.filter { it.kind == "track" }.distinctBy { it.id }.take(40).map { item -> async {
             try { match(item) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
@@ -69,7 +73,9 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
     suspend fun resolve(track: Track): Track {
         if (!pending(track)) return track
         return match(SpotifyItem(track.spotifyId, "track", track.title, track.artist, track.artwork, track.durationMs))
-            ?: throw labs.rtensor.music.data.SourceException("SPOTIFY_MATCH", "No verified audio match for this Spotify recording. Search for the song to choose a version.")
+            ?: throw labs.rtensor.music.data.SourceException("SPOTIFY_MATCH", if (refused[track.spotifyId].isNullOrEmpty())
+                "No verified audio match for this Spotify recording. Search for the song to choose a version."
+                else "YouTube has this song but would not play it here. Search for the song to choose another version.")
     }
     companion object {
         private const val MOST_REFUSED = 3

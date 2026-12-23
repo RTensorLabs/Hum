@@ -207,10 +207,10 @@ internal object SpotifyRecordingMatch {
 
     private fun sameWords(a: String, b: String) = a.replace(" ", "") == b.replace(" ", "")
     /** "Dave Brubeck" and "The Dave Brubeck Quartet", but never a tribute act. */
-    private fun sameAct(a: String, b: String): Boolean {
+    private fun sameAct(a: String, b: String, respelled: Boolean = true): Boolean {
         if (sameWords(a, b)) return true
         val (small, large) = listOf(split(a), split(b)).sortedBy { it.size }
-        if (small.size == large.size) return small.zip(large).all { (x, y) ->
+        if (small.size == large.size) return respelled && small.zip(large).all { (x, y) ->
             // "Berliner Philharmoniker" and "Berlin Philharmonic".
             val shared = x.commonPrefixWith(y).length
             x == y || near(x, y) || shared >= SPELLING_LENGTH && shared >= minOf(x.length, y.length) * .75
@@ -223,12 +223,12 @@ internal object SpotifyRecordingMatch {
         val length = item.durationMs; val apart = abs(length - song.durationMs)
         if (length <= 0 || song.durationMs <= 0 || apart > maxOf((length * OTHER_CUT).toLong(), lengthOfRelabelled.of(length))) return null
         val a = Title(item.title); val b = Title(song.title)
-        var steps = if (a.label == b.label) 0.0 else LABEL_STEP; var unsaid = false
+        var steps = if (a.label == b.label) 0.0 else LABEL_STEP; var unsaid = false; var respelled = false
         if (a.whole != b.whole) {
             if (a.kinds != b.kinds) return null
             // The names alone, or all the words when one title uses a dash where the other has none.
             val named = compared(a.core, b.core); val name = named ?: compared(a.whole, b.whole) ?: return null
-            if (name == Name.UNSAID) unsaid = true else if (name == Name.RESPELLED) steps += LABEL_STEP
+            if (name == Name.UNSAID) unsaid = true else if (name == Name.RESPELLED) { respelled = true; steps += LABEL_STEP }
             // Which remix, which concert, which subtitle: two different answers are two recordings, one answer leaves a doubt.
             if (named != null) for (left in listOf(leftover(a.details, b.details), leftover(a.subtitle, b.subtitle))) {
                 if (left.mine.isNotEmpty() && left.theirs.isNotEmpty()) return null
@@ -244,12 +244,14 @@ internal object SpotifyRecordingMatch {
         // One shared name is not enough: every performance of a symphony credits its composer.
         if (absent.size == mine.size || absent.isNotEmpty() && extra.isNotEmpty()) return null
         if (theirs.none { sameWords(it, mine.first()) }) steps += LABEL_STEP
+        // A letter apart can be a spelling ("color") or another name altogether ("Stars" and "Scars", "Prince" and "Princess").
+        if (mine.none { x -> credited.any { sameAct(x, it, respelled = false) } }) respelled = true
         if (extra.isNotEmpty()) steps += EXTRA_ARTIST_STEP else if (absent.isNotEmpty()) steps += minOf(EXTRA_ARTIST_STEP, absent.size * MISSING_ARTIST_STEP)
         val most = if (unsaid) TO_THE_SECOND else if (steps >= LABEL_STEP) lengthOfRelabelled.of(length) else lengthOfSame.of(length)
         // Of two that are otherwise alike, the one closer in length.
-        if (apart <= most) return steps + apart / 1000 * SECOND_STEP + if (unsaid) UNSAID_STEP else 0.0
+        if (apart <= most) return steps + apart / 1000 * SECOND_STEP + if (unsaid || respelled) UNSAID_STEP else 0.0
         // Not this very recording, but the artist's own song in another length.
-        if (unsaid || a.kinds.isNotEmpty() || absent.isNotEmpty() || extra.isNotEmpty() || apart > length * OTHER_CUT || a.core.all { it in vocabulary.sections }) return null
+        if (unsaid || respelled || a.kinds.isNotEmpty() || absent.isNotEmpty() || extra.isNotEmpty() || apart > length * OTHER_CUT || a.core.all { it in vocabulary.sections }) return null
         return CUT_STEP * (1 + apart.toDouble() / length) + steps
     }
 

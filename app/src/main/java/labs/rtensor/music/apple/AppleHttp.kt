@@ -18,6 +18,9 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Credentials are attached only to the two fixed first-party account APIs. */
+/** Apple answered, and refused. Any other [IOException] means no answer came. */
+internal class AppleStatusException(val status: Int, message: String) : IOException(message)
+
 internal class AppleHttp(private val client: OkHttpClient = OkHttpClient.Builder()
     .followRedirects(false).followSslRedirects(false).connectTimeout(12, TimeUnit.SECONDS)
     .readTimeout(15, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()) {
@@ -49,7 +52,7 @@ internal class AppleHttp(private val client: OkHttpClient = OkHttpClient.Builder
         return client.newCall(request).execute().use { read(it, max) }
     }
     private fun read(response: Response, max: Int): ByteArray {
-            if (!response.isSuccessful) throw IOException(when (response.code) {
+            if (!response.isSuccessful) throw AppleStatusException(response.code, when (response.code) {
                 401, 403 -> "Apple rejected access. Check the subscription or sign in again."
                 else -> "Apple request failed (HTTP ${response.code})."
             })

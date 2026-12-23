@@ -144,15 +144,19 @@ internal class AppleWebLoginActivity : ComponentActivity() {
                 val token = user ?: json.optString("musicUserToken").takeIf { it.length in 8..16384 && it != "undefined" }
                 if (developer == null || token == null) { if (manual) message = "Finish signing in on Apple’s page, then tap Connect."; return@launch }
                 if (!manual && developer to token in refused) return@launch
-                refused += developer to token
                 busy = true; message = "Verifying your Apple Music account…"
                 val credentials = AppleCredentials.parse(JSONObject().put("developerToken", developer).put("musicUserToken", token))
-                val region = http.storefront(credentials)
+                val region = try { http.storefront(credentials) }
+                    catch (error: AppleStatusException) { if (error.status in 400..499) refused += developer to token; throw error }
                 setResult(RESULT_OK, Intent().putExtra(SESSION, AppleCredentials(developer, token, storefront = region).json().toString())
                     .putExtra(TICKET, intent.getLongExtra(TICKET, -1)))
                 finish()
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { if (manual || busy) message = "Apple could not verify this account. Check the subscription and try again."; busy = false }
+            catch (error: Exception) {
+                if (manual || busy) message = if (error is java.io.IOException && error !is AppleStatusException) "Could not reach Apple. Check your connection."
+                    else "Apple could not verify this account. Check the subscription and try again."
+                busy = false
+            }
         }
     }
     private fun cancel() {

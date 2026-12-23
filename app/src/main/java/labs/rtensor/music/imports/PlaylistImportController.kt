@@ -214,7 +214,7 @@ internal class PlaylistImportController(private val context: Context, private va
         if (song.title.isBlank() || song.artist.isBlank()) return null
         val results = youtube.search("${song.title} ${song.artist}".take(400))
         // Without a length two recordings of the same name cannot be told apart, so each is asked about with its own.
-        val match = if (song.durationMs > 0) labs.rtensor.music.spotify.SpotifyRecordingMatch.best(song.item(song.durationMs), results)
+        val match = if (song.durationMs > 0) labs.rtensor.music.spotify.SpotifyRecordingMatch.closest(song.item(song.durationMs), results)?.takeIf { it.sure }?.track
             else results.firstOrNull { labs.rtensor.music.spotify.SpotifyRecordingMatch.matches(song.item(it.durationMs), it) }
         return match?.let { if (id == null) it else it.copy(spotifyId = id) }
     }

@@ -42,9 +42,12 @@ internal class UnplayableSongs(private val player: Player) : Player.Listener {
     companion object {
         /** Enough for a few gaps in a playlist; more in a row means something else is wrong. */
         const val MOST_IN_A_ROW = 5
-        /** Another recording could still play; no connection, sign-in or time limit is behind it. */
-        fun isAboutTheSong(error: Throwable) = generateSequence(error) { it.cause }.filterIsInstance<SourceException>().firstOrNull()?.code in SONG_PROBLEMS
-        private val SONG_PROBLEMS = setOf("SPOTIFY_MATCH", "PLAYER_REJECTED", "AUTH_REQUIRED", "NO_AUDIO", "FORMAT_UNAVAILABLE",
+        /** The next song could still play; no connection or time limit is behind it. */
+        fun isAboutTheSong(error: Throwable) = code(error) in RECORDING_PROBLEMS + setOf("SPOTIFY_MATCH", "AUTH_REQUIRED")
+        /** Another recording of the same song could still play. A song that asks for a sign-in is the right one, only locked. */
+        fun isAboutTheRecording(error: Throwable) = code(error) in RECORDING_PROBLEMS
+        private fun code(error: Throwable) = generateSequence(error) { it.cause }.filterIsInstance<SourceException>().firstOrNull()?.code
+        private val RECORDING_PROBLEMS = setOf("PLAYER_REJECTED", "NO_AUDIO", "SABR_UNSUPPORTED", "FORMAT_UNAVAILABLE",
             "LIVE_UNSUPPORTED", "VIDEO_MISMATCH")
         private val mutable = MutableStateFlow<Skipped?>(null)
         val last = mutable.asStateFlow()

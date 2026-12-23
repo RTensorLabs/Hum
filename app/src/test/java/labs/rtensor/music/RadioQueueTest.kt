@@ -159,7 +159,7 @@ class RadioQueueTest {
         val list = (0 until 250).map(::numbered); var recommended = 0; var autoplay = false
         val radio = RadioQueue(p, scope, { autoplay }, { _, _ -> recommended++; listOf(numbered(999)) }, ::item, { _, _ -> })
         try {
-            p.setMediaItems(list.take(100).map(::item)); radio.follow(list.drop(100))
+            p.setMediaItems(list.take(100).map(::item)); radio.follow(list.drop(100), after = list[99])
             val heard = mutableListOf<String>()
             repeat(250) {
                 heard += p.currentMediaItem!!.mediaId
@@ -170,6 +170,19 @@ class RadioQueueTest {
             assertEquals("every song once, in order, without autoplay", list.map { it.id }, heard); assertEquals(0, recommended)
             autoplay = true; radio.request(force = true)
             assertEquals(1, recommended); assertEquals(numbered(999).id, ids(p).last())
+        } finally { scope.cancel(); p.release() }
+    }
+
+    @Test fun whatIsLeftOfALongListNeverJoinsAQueueStartedElsewhere() {
+        val p = player(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        fun numbered(n: Int) = seed.copy(id = "yt:" + "%011d".format(n), title = "Song $n")
+        val list = (0 until 250).map(::numbered)
+        val radio = RadioQueue(p, scope, { false }, { _, _ -> emptyList() }, ::item, { _, _ -> })
+        try {
+            p.setMediaItems(list.take(100).map(::item)); radio.follow(list.drop(100), after = list[99])
+            p.setMediaItem(item(numbered(777))) // In the car, for example.
+            radio.followCurrent()
+            assertEquals(listOf(numbered(777).id), ids(p))
         } finally { scope.cancel(); p.release() }
     }
 }

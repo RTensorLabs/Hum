@@ -32,7 +32,13 @@ internal class RadioQueue(
     /** What is left of a list longer than the queue; it plays on before any recommendation. */
     private val following = ArrayDeque<Track>()
 
-    fun follow(songs: List<Track>) { following.clear(); following.addAll(songs) }
+    /** The last song of that list in the queue. A queue without it is another one, started from the car for example. */
+    private var followed: String? = null
+
+    fun follow(songs: List<Track>, after: Track?) {
+        following.clear(); following.addAll(songs)
+        followed = after?.let { mediaItem(it).mediaId }
+    }
 
     fun reset() {
         generation++
@@ -82,11 +88,14 @@ internal class RadioQueue(
         val played = player.currentMediaItemIndex - KEPT_BEFORE
         if (played > 0) player.removeMediaItems(0, played)
         val room = (LIMIT - player.mediaItemCount).coerceIn(0, following.size)
-        player.addMediaItems(List(room) { mediaItem(following.removeFirst()) })
+        val next = List(room) { mediaItem(following.removeFirst()) }
+        next.lastOrNull()?.let { followed = it.mediaId }
+        player.addMediaItems(next)
     }
 
     fun request(force: Boolean = false) {
-        if (following.isNotEmpty() && player.mediaItemCount > 0) { continueList(); return }
+        if (following.isNotEmpty() && (0 until player.mediaItemCount).none { player.getMediaItemAt(it).mediaId == followed }) following.clear()
+        if (following.isNotEmpty()) { continueList(); return }
         if (enabled() && player.mediaItemCount >= LIMIT && (force || player.currentMediaItemIndex >= player.mediaItemCount - 2)) SongQueueActions.makeRoom(player)
         if (!enabled() || job?.isActive == true || player.mediaItemCount == 0 || player.mediaItemCount >= LIMIT) return
         if (!force && player.currentMediaItemIndex < player.mediaItemCount - 2) return

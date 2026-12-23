@@ -161,8 +161,11 @@ class MusicPlaybackService : MediaLibraryService() {
         fun tryAnotherRecording(error: Throwable): Boolean {
             val item = player.currentMediaItem ?: return false
             val match = item.mediaMetadata.extras?.getString("catalogue_track")?.let { runCatching { Track.fromJson(org.json.JSONObject(it)) }.getOrNull() } ?: return false
-            if (!UnplayableSongs.isAboutTheSong(error) || !spotifyMatches.refuse(match)) return false
+            // Part of the song was heard already: another recording must not carry on from the middle of this one.
+            if (player.currentPosition > 0 || !UnplayableSongs.isAboutTheRecording(error)) return false
             val key = item.localConfiguration?.customCacheKey ?: return false
+            if (!spotifyMatches.refuse(match)) return false
+            cache.removeResource(key)
             resolvedStreams.remove(key); paths.forget(key)
             player.prepare() // The item still names the Spotify song, so it is matched again.
             return true
