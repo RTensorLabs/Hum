@@ -46,5 +46,8 @@
   "sameActWords": ["quartet", "trio", "quintet", "sextet", "duo", "band", "orchestra", "ensemble", "group", "choir", "ustad", "pandit", "sir", "dr", "dj", "official", "music", "party"],
   "fillers": ["the", "a", "an", "and", "of", "at", "in", "on", "from", "by", "for", "with"],
   "parts": {"part": "part", "pt": "part", "pts": "part", "parts": "part", "vol": "vol", "volume": "vol", "chapter": "chapter", "act": "act", "no": "no", "nr": "no", "number": "no", "op": "op", "opus": "op", "movement": "movement", "episode": "episode", "book": "book"},
+  "catalogues": {"op": "op", "opus": "op", "woo": "woo", "bwv": "bwv", "hwv": "hwv", "kv": "k", "rv": "rv", "twv": "twv", "wwv": "wwv", "buxwv": "buxwv", "swv": "swv", "trv": "trv", "hob": "hob"},
+  "shortCatalogues": ["k", "d", "l", "cd", "s", "m", "r", "b", "h", "g", "sz", "bb", "fs", "wq", "th"],
+  "movements": ["allegro", "allegretto", "andante", "andantino", "adagio", "adagietto", "largo", "larghetto", "lento", "grave", "presto", "prestissimo", "vivace", "vivo", "moderato", "maestoso", "assai", "molto", "poco", "non", "troppo", "ma", "con", "brio", "moto", "fuoco", "e", "sostenuto", "cantabile", "menuet", "menuetto", "minuet", "trio", "scherzo", "rondo", "finale", "aria", "recitative", "fugue", "fuga", "allemande", "courante", "sarabande", "gavotte", "bourree", "gigue", "theme", "tema", "variation", "variations", "in", "major", "minor", "flat", "sharp", "c", "d", "e", "f", "g", "b"],
   "numbers": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
 }

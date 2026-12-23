@@ -36,6 +36,11 @@ internal object SpotifyRecordingMatch {
     private val quote = Regex("[「『]([^」』]+)[」』]")
     private val bracket = Regex("\\(([^()]*)\\)")
     private val dash = Regex("\\s+(?:[-–—]+|\\|)\\s+")
+    private val composerLead = Regex("^([^:()|]+?)(?::|\\s[-–—])\\s+(\\S.*)$")
+    // Classical titles: "Debussy: Suite bergamasque, L. 75: 3. Clair de lune" is the work, its number in a catalogue, and the movement.
+    private val movementNumber = Regex("(?i)(?::|\\s[-–—])\\s+(\\d{1,2}|[ivx]+)\\.\\s+(?=\\S)")
+    private val nickname = Regex("[\"“”„]([^\"“”„]+)[\"“”„]")
+    private val numberOnly = Regex("no[0-9]+")
     private val pieces = Regex("[/;|]")
     private val guestTail = Regex("(?i)\\s(?:feat\\.?|ft\\.?|featuring)\\s+(.*)$")
     private val guestTag = Regex("(?i)^\\s*(?:feat\\.?|ft\\.?|featuring|with)\\s+(.*)$")
@@ -75,6 +80,12 @@ internal object SpotifyRecordingMatch {
         val imitation = set("imitation", json); val sameActWords = set("sameActWords", json); val fillers = set("fillers", json); val sections = set("sections", json)
         val sameLabel = json.getJSONObject("sameLabel").strings().mapKeys { plain(it.key) }
         val parts = json.getJSONObject("parts").strings()
+        private val catalogueNames = json.getJSONObject("catalogues").strings(); private val shortNames = json.getJSONArray("shortCatalogues").strings()
+        val catalogues = shortNames.associateWith { it } + catalogueNames
+        val catalogueNumber = Regex("(?i)(?:,\\s*(${catalogues.keys.joinToString("|")})|\\s(${catalogueNames.keys.joinToString("|")}))\\.?\\s*((?:[ivx]+[a-z]?:)?[0-9]+[a-z]?(?:/[0-9]+)?)(?![\\p{L}\\p{N}])")
+        private val movements = set("movements", json)
+        /** Whether a movement's name says which piece it is: every sonata has an "Allegro". */
+        fun tellsPiece(words: List<String>) = words.any { it !in movements && it !in sections && it !in fillers && it.none(Char::isDigit) }
         val numbers = json.getJSONArray("numbers").strings().withIndex().associate { it.value to it.index }
         val terms: List<Term> = buildList {
             fun put(term: String, kind: String) { plain(term).takeIf { it.isNotEmpty() }?.let { add(Term(it, kind)) } }
@@ -147,11 +158,20 @@ internal object SpotifyRecordingMatch {
         /** The core name as it is written, to search with. */
         val name: String
         val core: List<String>
+        /** The core name without the work it is from, and whether there is one. */
+        val movement: List<String>
+        val hasWork: Boolean
+        val catalogue = sortedMapOf<String, String>()
         /** Every word that says which recording this is, wherever in the title it stands. */
         val whole: List<String>
         private val tagged = mutableListOf<String>()
         init {
-            var rest = raw.replace(opening, "(").replace(closing, ")").replace(musicVideo, "mv").trim(); val tags = mutableListOf<String>()
+            var numbered = false; val nicknames = mutableListOf<String>()
+            var said = raw.replace(movementNumber) { numbered = true; ": no ${it.groupValues[1]} " }.replace(vocabulary.catalogueNumber) {
+                catalogue[vocabulary.catalogues.getValue(it.groupValues[1].ifEmpty { it.groupValues[2] }.lowercase(Locale.ROOT))] = it.groupValues[3].lowercase(Locale.ROOT); ""
+            }
+            if (numbered || catalogue.isNotEmpty()) said = said.replace(nickname) { nicknames += it.groupValues[1]; " " }
+            var rest = said.replace(opening, "(").replace(closing, ")").replace(musicVideo, "mv").trim(); val tags = mutableListOf<String>()
             // "(Everything I Do) I Do It for You": brackets at the start belong to the name.
             bracket.find(rest)?.takeIf { it.range.first == 0 && plain(bracket.replaceFirst(rest.substring(it.range.last + 1), "")).isNotEmpty() }
                 ?.let { rest = it.groupValues[1] + " " + rest.substring(it.range.last + 1) }
@@ -163,7 +183,9 @@ internal object SpotifyRecordingMatch {
             val parts = rest.split(dash)
             name = withoutGuest(parts[0]).trim().replace(spaces, " ")
             core = titleWords(text(name))
-            (tags + parts.drop(1)).map(::withoutGuest).forEach(::read)
+            hasWork = ": " in name
+            movement = if (hasWork) titleWords(text(name.substringAfterLast(": "))).let { if (it.firstOrNull()?.let(numberOnly::matches) == true) it.drop(1) else it } else core
+            (tags + nicknames + parts.drop(1)).map(::withoutGuest).forEach(::read)
             val words = vocabulary
             whole = (core.map { words.kindOf[it] ?: it } + tagged).filter { it !in words.silent && it !in words.fillers }.sorted()
         }
@@ -223,11 +245,15 @@ internal object SpotifyRecordingMatch {
         val length = item.durationMs; val apart = abs(length - song.durationMs)
         if (length <= 0 || song.durationMs <= 0 || apart > maxOf((length * OTHER_CUT).toLong(), lengthOfRelabelled.of(length))) return null
         val a = Title(item.title); val b = Title(song.title)
-        var steps = if (a.label == b.label) 0.0 else LABEL_STEP; var unsaid = false; var respelled = false
+        var steps = if (a.label == b.label) 0.0 else LABEL_STEP; var unsaid = false; var respelled = false; var shortened = false; var withoutWork = false
+        if (a.catalogue.any { (kind, number) -> b.catalogue[kind].let { it != null && it != number } }) return null
         if (a.whole != b.whole) {
             if (a.kinds != b.kinds) return null
             // The names alone, or all the words when one title uses a dash where the other has none.
-            val named = compared(a.core, b.core); val name = named ?: compared(a.whole, b.whole) ?: return null
+            val named = compared(a.core, b.core) ?: Name.SAME.takeIf {
+                a.hasWork != b.hasWork && vocabulary.tellsPiece(a.movement) && compared(a.movement, b.movement) == Name.SAME
+            }?.also { shortened = true; withoutWork = true }
+            val name = named ?: compared(a.whole, b.whole) ?: return null
             if (name == Name.UNSAID) unsaid = true else if (name == Name.RESPELLED) { respelled = true; steps += LABEL_STEP }
             // Which remix, which concert, which subtitle: two different answers are two recordings, one answer leaves a doubt.
             if (named != null) for (left in listOf(leftover(a.details, b.details), leftover(a.subtitle, b.subtitle))) {
@@ -235,6 +261,7 @@ internal object SpotifyRecordingMatch {
                 if (left.mine.isNotEmpty() || left.theirs.isNotEmpty()) unsaid = true
             }
         }
+        if (a.catalogue.keys != b.catalogue.keys) shortened = true
         if (a.films.isNotEmpty() && b.films.isNotEmpty() && a.films.none { x -> b.films.any { y -> leftover(x, y).let { it.mine.isEmpty() || it.theirs.isEmpty() } } }) return null
         val saidA = " ${text("${item.title} ${item.artist}")} "; val saidB = " ${text("${song.title} ${song.artist}")} "
         if (b.guests.any { " $it " !in saidA } || split(text(song.artist)).any { it in vocabulary.imitation && " $it " !in saidA }) return null
@@ -243,15 +270,17 @@ internal object SpotifyRecordingMatch {
         val absent = mine.filter { x -> credited.none { sameAct(x, it) } }; val extra = theirs.filter { y -> everyone.none { sameAct(it, y) } }
         // One shared name is not enough: every performance of a symphony credits its composer.
         if (absent.size == mine.size || absent.isNotEmpty() && extra.isNotEmpty()) return null
+        // Without its work or catalogue number a piece is only known by who plays it; the composer, named first, may be left out too.
+        if (shortened && (extra.isNotEmpty() || absent.any { withoutWork || it != mine.first() })) return null
         if (theirs.none { sameWords(it, mine.first()) }) steps += LABEL_STEP
         // A letter apart can be a spelling ("color") or another name altogether ("Stars" and "Scars", "Prince" and "Princess").
         if (mine.none { x -> credited.any { sameAct(x, it, respelled = false) } }) respelled = true
         if (extra.isNotEmpty()) steps += EXTRA_ARTIST_STEP else if (absent.isNotEmpty()) steps += minOf(EXTRA_ARTIST_STEP, absent.size * MISSING_ARTIST_STEP)
-        val most = if (unsaid) TO_THE_SECOND else if (steps >= LABEL_STEP) lengthOfRelabelled.of(length) else lengthOfSame.of(length)
+        val most = if (unsaid) TO_THE_SECOND else if (shortened || steps >= LABEL_STEP) lengthOfRelabelled.of(length) else lengthOfSame.of(length)
         // Of two that are otherwise alike, the one closer in length.
-        if (apart <= most) return steps + apart / 1000 * SECOND_STEP + if (unsaid || respelled) UNSAID_STEP else 0.0
+        if (apart <= most) return steps + apart / 1000 * SECOND_STEP + if (unsaid || respelled || shortened) UNSAID_STEP else 0.0
         // Not this very recording, but the artist's own song in another length.
-        if (unsaid || respelled || a.kinds.isNotEmpty() || absent.isNotEmpty() || extra.isNotEmpty() || apart > length * OTHER_CUT || a.core.all { it in vocabulary.sections }) return null
+        if (unsaid || respelled || shortened || a.kinds.isNotEmpty() || absent.isNotEmpty() || extra.isNotEmpty() || apart > length * OTHER_CUT || a.core.all { it in vocabulary.sections }) return null
         return CUT_STEP * (1 + apart.toDouble() / length) + steps
     }
 
@@ -264,8 +293,27 @@ internal object SpotifyRecordingMatch {
         val lead = dash.find(song.title)?.takeIf { isArtist(song.title.substring(0, it.range.first)) } ?: return song
         return song.copy(title = song.title.substring(lead.range.last + 1))
     }
+    /** "Debussy" and "J.S. Bach" for "Claude Debussy" and "Johann Sebastian Bach". */
+    private fun isComposer(lead: String, artist: String): Boolean {
+        val said = split(plain(lead)); val full = split(artist); val first = said.dropLast(1); val others = full.dropLast(1)
+        return said.isNotEmpty() && said.last() == full.lastOrNull() && (others.containsAll(first) || first.joinToString("") == others.joinToString("") { it.take(1) })
+    }
+    /** The composer is an artist on one service and the start of the title on the other: the title without it, and the artists with
+     *  it. Only for a performer both name: a stranger's upload is not the artist's. */
+    private fun withoutComposer(title: String, artist: String, otherArtist: String): Pair<String, String> {
+        val found = composerLead.find(title) ?: return title to artist
+        val own = artists(artist); val theirs = artists(otherArtist)
+        val composer = (own + theirs).firstOrNull { isComposer(found.groupValues[1], it) }
+        if (composer == null || own.none { x -> x != composer && theirs.any { y -> y != composer && sameAct(x, y) } }) return title to artist
+        return found.groupValues[2] to if (composer in own) artist else "$artist, $composer"
+    }
+    private fun apart(item: SpotifyItem, song: Track): Double? {
+        val named = withoutArtist(song)
+        val (title, artist) = withoutComposer(item.title, item.artist, named.artist); val (songTitle, songArtist) = withoutComposer(named.title, named.artist, item.artist)
+        return distance(item.copy(title = title, artist = artist), named.copy(title = songTitle, artist = songArtist))
+    }
     /** The recording to play for [item]: the closest one, and of equals the one YouTube puts first. */
-    fun closest(item: SpotifyItem, candidates: List<Track>): Match? = candidates.mapNotNull { song -> distance(item, withoutArtist(song))?.let { song to it } }
+    fun closest(item: SpotifyItem, candidates: List<Track>): Match? = candidates.mapNotNull { song -> apart(item, song)?.let { song to it } }
         .minByOrNull { it.second }?.let { (song, steps) -> Match(song, sure = steps < UNSAID_STEP, exact = steps < LABEL_STEP) }
     fun best(item: SpotifyItem, candidates: List<Track>): Track? = closest(item, candidates)?.track
     /** The same recording as both services name it. */

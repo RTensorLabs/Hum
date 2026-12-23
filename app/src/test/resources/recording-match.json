@@ -178,5 +178,22 @@
   ["Kiss", "Prince", 226000, "Kiss", "Princess", 226000, "doubtful"],
   ["Home", "Daughter", 220000, "Home", "Daughtry", 220000, "doubtful"],
   ["Theme", "John Williams", 220000, "Theme", "John Williamson", 220000, "doubtful"],
-  ["Tajdar-e-Haram", "Nusrat Fateh Ali Khan", 600000, "Tajdar-e-Haram", "Ustad Nusrat Fateh Ali Khan", 601000, "close"]
+  ["Tajdar-e-Haram", "Nusrat Fateh Ali Khan", 600000, "Tajdar-e-Haram", "Ustad Nusrat Fateh Ali Khan", 601000, "close"],
+  ["Clair de lune", "Claude Debussy, Vanessa Benelli Mosell", 315320, "Debussy: Suite bergamasque, L. 75: 3. Clair de lune", "Vanessa Benelli Mosell", 323000, "doubtful"],
+  ["Clair de lune", "Claude Debussy, Vanessa Benelli Mosell", 315320, "Debussy: Préludes / Book 2, L. 123: 7. La terrasse des audiences du clair de lune", "Vanessa Benelli Mosell", 315000, "no"],
+  ["Clair de lune", "Claude Debussy, Vanessa Benelli Mosell", 315320, "Debussy: Suite bergamasque, L. 75: III. Clair de lune", "Alice Sara Ott", 315000, "no"],
+  ["Suite bergamasque, L. 75: III. Clair de lune", "Claude Debussy, Seong-Jin Cho", 334000, "Debussy: Suite bergamasque, L.75: 3. Clair de lune", "Seong-Jin Cho", 334000, "exact"],
+  ["Suite bergamasque, L. 75: III. Clair de lune", "Claude Debussy, Alexis Weissenberg", 306000, "Debussy: Suite bergamasque, CD 82: III. Clair de lune", "Alexis Weissenberg", 306000, "doubtful"],
+  ["Suite bergamasque, L. 75: III. Clair de lune", "Claude Debussy, Seong-Jin Cho", 236000, "Debussy: Suite bergamasque, L. 75: II. Menuet", "Seong-Jin Cho", 236000, "no"],
+  ["Cello Suite No. 1 in G Major, BWV 1007: I. Prélude", "Johann Sebastian Bach, Yo-Yo Ma", 151000, "J.S. Bach: Cello Suite No. 1 in G Major, BWV 1007 - 1. Prélude", "Yo-Yo Ma", 151000, "exact"],
+  ["Cello Suite No. 1 in G Major, BWV 1007: I. Prélude", "Johann Sebastian Bach, Yo-Yo Ma", 151000, "Bach: Cello Suite No. 3 in C Major, BWV 1009: I. Prélude", "Yo-Yo Ma", 151000, "no"],
+  ["Piano Sonata No. 14 in C-Sharp Minor, Op. 27 No. 2 \"Moonlight\": I. Adagio sostenuto", "Ludwig van Beethoven, Wilhelm Kempff", 359000, "Beethoven: Piano Sonata No. 14 in C-Sharp Minor, Op. 27 No. 2: I. Adagio sostenuto", "Wilhelm Kempff", 359000, "doubtful"],
+  ["Piano Sonata No. 16 in C Major, K. 545: I. Allegro", "Wolfgang Amadeus Mozart, Mitsuko Uchida", 190000, "Mozart: Piano Sonata No. 16 in C Major, KV 545: 1. Allegro", "Mitsuko Uchida", 190000, "exact"],
+  ["Piano Sonata in C Major, K. 545: I. Allegro", "Wolfgang Amadeus Mozart, Mitsuko Uchida", 190000, "Mozart: Piano Sonata in C Major, K. 309: I. Allegro", "Mitsuko Uchida", 190000, "no"],
+  ["Allegro", "Wolfgang Amadeus Mozart, Mitsuko Uchida", 190000, "Mozart: Piano Sonata No. 16 in C Major, K. 545: I. Allegro", "Mitsuko Uchida", 190000, "no"],
+  ["Für Elise, WoO 59", "Ludwig van Beethoven, Lang Lang", 210000, "Für Elise", "Lang Lang", 210000, "doubtful"],
+  ["Für Elise, WoO 59", "Ludwig van Beethoven, Lang Lang", 210000, "Beethoven: Für Elise", "Lang Lang", 210000, "doubtful"],
+  ["Bohemian Rhapsody", "Queen", 354000, "Queen: Bohemian Rhapsody", "A Fan", 354000, "no"],
+  ["Bohemian Rhapsody", "Queen", 354000, "Queen - Bohemian Rhapsody", "A Fan", 354000, "no"],
+  ["Clair de lune", "Claude Debussy, Véronique Gens", 184000, "2 Mélodies, Op. 46: No. 2, Clair de lune", "Véronique Gens", 184000, "no"]
 ]
