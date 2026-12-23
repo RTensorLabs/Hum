@@ -3,7 +3,7 @@
 // SpotifyRecordingMatch.kt, and both read their words from song-title-words.json.
 const createSongMatching = vocabulary => {
   const letters = {ø: "o", ł: "l", đ: "d", ß: "ss", æ: "ae", œ: "oe", ı: "i", "&": " and "};
-  const quote = /[「『]([^」』]+)[」』]/, bracket = /\(([^()]*)\)/, dash = /\s+(?:[-–—]+|\|)\s+/;
+  const quote = /[「『]([^」』]+)[」』]/, bracket = /\(([^()]*)\)/, dash = /\s+(?:[-–—]+|\|)\s+/, composerLead = /^([^:()|]+?)(?::|\s[-–—])\s+(\S.*)$/;
   const guestTail = /\s(?:feat\.?|ft\.?|featuring)\s+(.*)$/i, guestTag = /^\s*(?:feat\.?|ft\.?|featuring|with)\s+(.*)$/i, filmTag = /^\s*from\s+(.*)$/i;
   // "x" and "y" join two names only when another name follows: "Lil Nas X & Jack Harlow".
   const names = /\s+(?:feat\.?|ft\.?|and|with|[xy](?=\s+[\p{L}\p{N}])(?!\s+(?:feat\.?|ft\.?|and|with|[xy])\s))\s+|[,;&/、，]/iu;
@@ -90,14 +90,27 @@ const createSongMatching = vocabulary => {
     return mine.length && theirs.length || only.some(tellsApart) || (all - only.length) / all < likeness ? null : "unsaid";
   };
 
+  // Classical titles: "Debussy: Suite bergamasque, L. 75: 3. Clair de lune" is the work, its number in a catalogue, and the movement.
+  const movementNumber = /(?::|\s[-–—])\s+(\d{1,2}|[ivx]+)\.\s+(?=\S)/gi, nickname = /["“”„]([^"“”„]+)["“”„]/g;
+  const catalogues = new Map([...vocabulary.shortCatalogues.map(word => [word, word]), ...Object.entries(vocabulary.catalogues)]);
+  const catalogueNumber = new RegExp(`(?:,\\s*(${[...catalogues.keys()].join("|")})|\\s(${Object.keys(vocabulary.catalogues).join("|")}))\\.?\\s*((?:[ivx]+[a-z]?:)?\\d+[a-z]?(?:/\\d+)?)(?![\\p{L}\\p{N}])`, "giu");
+  const movementWords = set(vocabulary.movements);
+  /** Whether a movement's name says which piece it is: every sonata has an "Allegro". */
+  const tellsPiece = words => words.some(word => !movementWords.has(word) && !sections.has(word) && !fillers.has(word) && !numbered.test(word));
+
   const read = raw => {
+    const catalogue = new Map(), nicknames = [];
+    let numberedMovement = false;
+    raw = String(raw || "").replace(movementNumber, (_, number) => { numberedMovement = true; return `: no ${number} `; })
+      .replace(catalogueNumber, (_, after, anywhere, number) => { catalogue.set(catalogues.get((after || anywhere).toLowerCase()), number.toLowerCase()); return ""; });
+    if (numberedMovement || catalogue.size) raw = raw.replace(nickname, (_, name) => { nicknames.push(name); return " "; });
     const guests = [], films = [], kinds = new Set(), details = [], label = new Set(), subtitle = [], tagged = [], tags = [];
     const withoutGuest = value => {
       const found = guestTail.exec(value);
       if (found) guests.push(...artists(found[1]));
       return found ? value.slice(0, found.index) : value;
     };
-    let rest = String(raw || "").replace(/[（［【〔〈《[]/g, "(").replace(/[）］】〕〉》\]]/g, ")").replace(/\bm\/v\b/gi, "mv").trim();
+    let rest = raw.replace(/[（［【〔〈《[]/g, "(").replace(/[）］】〕〉》\]]/g, ")").replace(/\bm\/v\b/gi, "mv").trim();
     // "(Everything I Do) I Do It for You": brackets at the start belong to the name.
     const first = bracket.exec(rest);
     if (first?.index === 0 && plain(rest.slice(first[0].length).replace(bracket, ""))) rest = first[1] + " " + rest.slice(first[0].length);
@@ -107,7 +120,9 @@ const createSongMatching = vocabulary => {
     }
     const [lead, ...more] = rest.split(dash);
     const name = withoutGuest(lead).trim().replace(/\s+/g, " "), core = titleWords(text(name));
-    for (const tag of [...tags, ...more].map(withoutGuest)) {
+    const work = name.lastIndexOf(": "), movement = work < 0 ? core : titleWords(text(name.slice(work + 2)));
+    if (work >= 0 && /^no\d+$/.test(movement[0] || "")) movement.shift();
+    for (const tag of [...tags, ...nicknames, ...more].map(withoutGuest)) {
       const guest = guestTag.exec(tag);
       if (guest) { if (split(plain(guest[1])).some(word => !decoration.has(word))) guests.push(...artists(guest[1])); continue; }
       for (const piece of tag.split(/[/;|]/)) {
@@ -140,7 +155,7 @@ const createSongMatching = vocabulary => {
         }
       }
     }
-    return {name, core, guests, films, kinds: [...kinds].sort().join(), details, subtitle, label: [...label].sort().join(), whole: [...core.map(word => terms.find(term => term.value === word)?.kind || word), ...tagged].filter(word => !silent.has(word) && !fillers.has(word)).sort()};
+    return {name, core, movement, hasWork: work >= 0, catalogue, guests, films, kinds: [...kinds].sort().join(), details, subtitle, label: [...label].sort().join(), whole: [...core.map(word => terms.find(term => term.value === word)?.kind || word), ...tagged].filter(word => !silent.has(word) && !fillers.has(word)).sort()};
   };
 
   const sameWords = (a, b) => a.replaceAll(" ", "") === b.replaceAll(" ", "");
@@ -158,11 +173,13 @@ const createSongMatching = vocabulary => {
     const length = Number(item.durationMs), apart = Math.abs(length - Number(song.durationMs));
     if (!(length > 0) || !(Number(song.durationMs) > 0) || apart > Math.max(length * otherCut, lengthOfRelabelled(length))) return null;
     const a = read(item.title), b = read(song.title);
-    let steps = a.label === b.label ? 0 : labelStep, unsaid = false, respelled = false;
+    let steps = a.label === b.label ? 0 : labelStep, unsaid = false, respelled = false, shortened = false, withoutWork = false;
+    if ([...a.catalogue].some(([kind, number]) => b.catalogue.has(kind) && b.catalogue.get(kind) !== number)) return null;
     if (a.whole.join(" ") !== b.whole.join(" ")) {
       if (a.kinds !== b.kinds) return null;
       // The names alone, or all the words when one title uses a dash where the other has none.
       let name = compared(a.core, b.core), rest = [leftover(a.details, b.details), leftover(a.subtitle, b.subtitle)];
+      if (!name && a.hasWork !== b.hasWork && tellsPiece(a.movement) && compared(a.movement, b.movement) === "same") { name = "same"; shortened = withoutWork = true; }
       if (!name) { name = compared(a.whole, b.whole); rest = []; }
       if (!name) return null;
       if (name === "unsaid") unsaid = true; else if (name === "respelled") { respelled = true; steps += labelStep; }
@@ -170,6 +187,7 @@ const createSongMatching = vocabulary => {
       if (rest.some(({mine, theirs}) => mine.length && theirs.length)) return null;
       if (rest.some(({mine, theirs}) => mine.length || theirs.length)) unsaid = true;
     }
+    if ([...a.catalogue.keys()].sort().join() !== [...b.catalogue.keys()].sort().join()) shortened = true;
     if (a.films.length && b.films.length && !a.films.some(x => b.films.some(y => { const {mine, theirs} = leftover(x, y); return !mine.length || !theirs.length; }))) return null;
     const saidA = said(item), saidB = said(song), missing = (list, where) => list.some(name => !where.includes(` ${name} `));
     if (missing(b.guests, saidA) || missing(split(text(song.artist)).filter(word => imitation.has(word)), saidA)) return null;
@@ -178,15 +196,17 @@ const createSongMatching = vocabulary => {
     const absent = mine.filter(x => !credited.some(y => sameAct(x, y))), extra = theirs.filter(y => !everyone.some(x => sameAct(x, y)));
     // One shared name is not enough: every performance of a symphony credits its composer.
     if (absent.length === mine.length || absent.length && extra.length) return null;
+    // Without its work or catalogue number a piece is only known by who plays it; the composer, named first, may be left out too.
+    if (shortened && (extra.length || absent.some(name => withoutWork || name !== mine[0]))) return null;
     if (!theirs.some(name => sameWords(name, mine[0]))) steps += labelStep;
     // A letter apart can be a spelling ("color") or another name altogether ("Stars" and "Scars", "Prince" and "Princess").
     if (!mine.some(x => credited.some(y => sameAct(x, y, false)))) respelled = true;
     if (absent.length || extra.length) steps += extra.length ? extraArtistStep : Math.min(extraArtistStep, absent.length * missingArtistStep);
-    const most = unsaid ? toTheSecond : steps >= labelStep ? lengthOfRelabelled(length) : lengthOfSame(length);
+    const most = unsaid ? toTheSecond : shortened || steps >= labelStep ? lengthOfRelabelled(length) : lengthOfSame(length);
     // Of two that are otherwise alike, the one closer in length.
-    if (apart <= most) return steps + Math.floor(apart / 1000) * secondStep + (unsaid || respelled ? unsaidStep : 0);
+    if (apart <= most) return steps + Math.floor(apart / 1000) * secondStep + (unsaid || respelled || shortened ? unsaidStep : 0);
     // Not this very recording, but the artist's own song in another length.
-    if (unsaid || respelled || a.kinds || absent.length || extra.length || apart > length * otherCut || a.core.every(word => sections.has(word))) return null;
+    if (unsaid || respelled || shortened || a.kinds || absent.length || extra.length || apart > length * otherCut || a.core.every(word => sections.has(word))) return null;
     return cutStep * (1 + apart / length) + steps;
   };
   // Videos are often titled "Artist - Song", or "Artist「Song」" in Japan.
@@ -198,11 +218,23 @@ const createSongMatching = vocabulary => {
     const lead = dash.exec(title);
     return lead && isArtist(title.slice(0, lead.index)) ? {...song, title: title.slice(lead.index + lead[0].length)} : song;
   };
+  /** "Debussy" and "J.S. Bach" for "Claude Debussy" and "Johann Sebastian Bach". */
+  const isComposer = (lead, artist) => {
+    const said = split(plain(lead)), full = split(artist), first = said.slice(0, -1), others = full.slice(0, -1);
+    return said.length > 0 && said.at(-1) === full.at(-1) && (first.every(word => others.includes(word)) || first.join("") === others.map(word => word[0]).join(""));
+  };
+  /** The composer is an artist on one service and the start of the title on the other. Only for a performer both name: a stranger's upload is not the artist's. */
+  const withoutComposer = (song, other) => {
+    const found = composerLead.exec(String(song.title || "")), own = artists(song.artist), theirs = artists(other.artist);
+    const composer = found && [...own, ...theirs].find(name => isComposer(found[1], name));
+    if (!composer || !own.some(x => x !== composer && theirs.some(y => y !== composer && sameAct(x, y)))) return song;
+    return {...song, title: found[2], artist: own.includes(composer) ? song.artist : `${song.artist}, ${composer}`};
+  };
   /** The recording to play for the item: the closest one, and of equals the one listed first. `sure` when nothing speaks against it. */
   const closest = (item, candidates) => {
     let found, least = Infinity;
     for (const song of candidates) {
-      const steps = distance(item, withoutArtist(song)) ?? Infinity;
+      const named = withoutArtist(song), steps = distance(withoutComposer(item, named), withoutComposer(named, item)) ?? Infinity;
       if (steps < least) { least = steps; found = song; }
     }
     return found && {song: found, sure: least < unsaidStep, exact: least < labelStep};
