@@ -117,7 +117,11 @@ function drawLongLists() {
     element.dataset.first = first;
     element.dataset.last = last;
     element.style.paddingTop = Math.min(first, songs.length) * rowHeight + "px";
+    const row = document.activeElement?.closest?.(".row"), focused = row?.parentElement === element
+      ? {song: row.querySelector("[data-id]").dataset.id, control: document.activeElement.dataset.do} : null;
     element.innerHTML = songs.slice(first, last).map((track, i) => trackRow(track, first + i, {number: true, playlist})).join("");
+    // Moving through the list with the keyboard goes on from the same button of the same song.
+    if (focused) [...element.querySelectorAll(`[data-do="${focused.control}"]`)].find(button => button.dataset.id === focused.song)?.focus({preventScroll: true});
   }
 }
 $("scroll").addEventListener("scroll", drawLongLists, {passive: true});

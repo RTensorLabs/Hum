@@ -247,7 +247,7 @@ test('songs match in every way the two services name them, as on Android', () =>
   app.run('globalThis').cases = JSON.parse(read('../app/src/test/resources/recording-match.json'));
   const wrong = app.run(`cases.map(([title, artist, durationMs, t, a, d, wanted]) => {
     const song = {title, artist, durationMs}, other = {title: t, artist: a, durationMs: d};
-    const match = matching.closest(song, [other]), found = !match ? "no" : match.exact ? "exact" : "close";
+    const match = matching.closest(song, [other]), found = !match ? "no" : match.exact ? "exact" : match.sure ? "close" : "doubtful";
     return found === wanted ? "" : found + " instead of " + wanted + ": " + title + " / " + t;
   }).filter(Boolean).join("\\n")`);
   assert.equal(wrong, '');
@@ -515,4 +515,46 @@ test('a list of thousands of songs puts only the rows near the window in the pag
   const drawn = [...app.run('long.innerHTML').matchAll(/<span class="n">(\d+)</g)].map(match => +match[1]);
   assert(drawn.length < 100 && drawn[0] <= 2981 && drawn.at(-1) >= 3031, drawn[0] + '-' + drawn.at(-1));
   assert.equal(app.run('long.style.paddingTop'), (drawn[0] - 1) * 56 + 'px');
+});
+
+test('a song that asks for a sign-in keeps its recording, and plays once somebody is signed in', async () => {
+  const app = page(({method, action}) => action === 'verifyProvider' ? {name: 'Me'} : method === 'search-songs' ? {tracks: [recording(1)]} : {});
+  rows(app, 'spotify', [track(1)])(0);
+  await wait(20);
+  app.run(snapshot(video(1), {error: 'Sign in to confirm your age', problem: 'AUTH_REQUIRED'}));
+  await wait(20);
+  assert.equal(app.run('onlinePlayback.error'), 'Sign in to confirm your age');
+  app.run(snapshot(video(1), {error: 'Private video', problem: 'PLAYER_REJECTED'}));
+  await wait(20);
+  assert.match(app.run('onlinePlayback.error'), /would not play it here/);
+  await app.run('accountAction("youtube", "verifyProvider")');
+  app.run('actions.toggle()');
+  await wait(20);
+  assert.equal(app.played().at(-1), 'playOnline:' + video(1));
+});
+
+test('a doubtful recording found while a search failed is not kept', async () => {
+  let offline = true;
+  const cut = {id: 'yt:' + video(1), title: 'Track 1', artist: 'Band', durationMs: 215000};
+  const app = page(({method}) => {
+    if (method === 'search-songs') return {tracks: [cut]};
+    if (method === 'search-videos') { if (offline) throw new Error('offline'); return {tracks: [{...recording(2), title: 'Track 1'}]}; }
+    return {};
+  });
+  const click = rows(app, 'spotify', [track(1)]);
+  click(0);
+  await wait(20);
+  assert.equal(app.run('onlineNow.videoId'), video(1));
+  offline = false;
+  app.run('onlineNow = null');
+  click(0);
+  await wait(20);
+  assert.equal(app.run('onlineNow.videoId'), video(2));
+});
+
+test('a song on this Mac plays only when it surely is the one', () => {
+  const app = page();
+  app.run('state.tracks = [{id: "a", title: "Scars", artist: "Band", duration: 200}]; tracks.set("a", state.tracks[0])');
+  assert.equal(app.run('localRecording({title: "Stars", artist: "Band", durationMs: 200000})'), undefined);
+  assert.equal(app.run('localRecording({title: "Scars (Remastered)", artist: "Band", durationMs: 200000}).id'), 'a');
 });

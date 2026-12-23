@@ -386,6 +386,7 @@ final class AppleMusicPlayer {
                 self.updateAudioConfiguration()
                 if status != lastStatus || self.channelCount != channels {
                     if halted, lastStatus == .playing { self.wantsPlayback = false }
+                    if status == .playing { self.wantsPlayback = true }
                     lastStatus = status
                     self.didChange?()
                 }

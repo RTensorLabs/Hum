@@ -50,6 +50,8 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     /// The saved session could not be read (offline at launch, for example), so Verify tries again.
     private var youtubeRestoreFailed = false
     private var verifyingYouTube = Set<String>()
+    /// Verifications that have already had the saved sign-in read afresh.
+    private var renewedYouTube = Set<String>()
     private let youtubeRestoreKey = "HumRestoreYouTubeSession"
     private var spotifyReady = false
     /// The Spotify page is on its way; every load ends in `drainSpotify`.
@@ -640,8 +642,19 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         case "result" where args.count == 2:
             guard activeYouTubeCalls.remove(id) != nil else { return }
             if let result = Self.decode(args[1]) {
-                if verifyingYouTube.remove(id) != nil, result["name"] is String {
-                    UserDefaults.standard.set(true, forKey: youtubeRestoreKey)
+                if verifyingYouTube.remove(id) != nil {
+                    if result["name"] is String {
+                        UserDefaults.standard.set(true, forKey: youtubeRestoreKey)
+                    } else if (result["error"] as? [String: Any])?["code"] as? String == "AUTH_REQUIRED", youtubeCookie != nil,
+                              UserDefaults.standard.bool(forKey: youtubeRestoreKey), renewedYouTube.insert(id).inserted {
+                        // YouTube renews its cookies while Hum runs, so the session read at launch can go stale: read it again, once.
+                        resetYouTube()
+                        youtubeRestoreAttempted = false
+                        verifyingYouTube.insert(id)
+                        call("youtube", id: id, method: "verify-session", args: [:])
+                        return
+                    }
+                    renewedYouTube.remove(id)
                 }
                 finish(id, result)
             } else { fail(id, "YouTube Music returned an unreadable response.") }

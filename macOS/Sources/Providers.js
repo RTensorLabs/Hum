@@ -1002,7 +1002,7 @@ function remember(map, key, value) {
 function findRecording(item) {
   const known = recordingMatches.get(item.id);
   if (known) return Promise.resolve(known);
-  if (missingRecordings.get(item.id) > Date.now()) return Promise.reject(noRecording());
+  if (missingRecordings.get(item.id) > Date.now()) return Promise.reject(noRecording(item));
   let search = recordingSearches.get(item.id);
   if (!search) {
     search = searchRecording(item).finally(() => recordingSearches.delete(item.id));
@@ -1011,8 +1011,9 @@ function findRecording(item) {
   return search;
 }
 
-function noRecording() {
-  return Object.assign(new Error("No matching recording was found on this Mac or YouTube Music."), {problem: "SPOTIFY_MATCH"});
+function noRecording(item) {
+  return Object.assign(new Error(refusedRecordings.has(item.id) ? "YouTube has this song but would not play it here."
+    : "No matching recording was found on this Mac or YouTube Music."), {problem: "SPOTIFY_MATCH"});
 }
 
 /** Searches until a recording leaves no doubt; a doubtful one is only played when no search finds better. */
@@ -1027,7 +1028,8 @@ async function searchRecording(item) {
       const {tracks = []} = await providerRequest("youtube", method, {query: query.slice(0, 400)});
       seen.push(...tracks.filter(song => videoID(song) && !refused?.has(videoID(song))));
     } catch (error) {
-      if (closest) break;
+      // Good enough to play now, but not to keep: the next time every search is made again.
+      if (closest) return videoID(closest.song);
       throw error;
     }
     closest = matching.closest(item, seen);
@@ -1035,7 +1037,7 @@ async function searchRecording(item) {
   }
   if (!closest) {
     remember(missingRecordings, item.id, Date.now() + missingFor);
-    throw noRecording();
+    throw noRecording(item);
   }
   remember(recordingMatches, item.id, videoID(closest.song));
   return videoID(closest.song);
@@ -1044,7 +1046,7 @@ async function searchRecording(item) {
 /** YouTube would not play the recording found for a Spotify song: look for another one, a few times. */
 function tryAnotherRecording(problem) {
   const {item, videoId} = onlineNow;
-  if (videoID(item) || !videoId || !songProblems.has(problem)) return false;
+  if (videoID(item) || !videoId || !recordingProblems.has(problem) || onlinePlayback.position > 0) return false;
   const refused = refusedRecordings.get(item.id) || new Set();
   remember(refusedRecordings, item.id, refused.add(videoId));
   recordingMatches.delete(item.id);
@@ -1060,7 +1062,9 @@ function localRecording(item) {
 
 // One song nobody can play must not end the queue. A song the queue moved on to by itself (or with Next) is passed over
 // when the problem is that song; a song you picked keeps its error, and so does a problem the next song would have too.
-const songProblems = new Set(["SPOTIFY_MATCH", "PLAYER_REJECTED", "AUTH_REQUIRED", "NO_AUDIO", "FORMAT_UNAVAILABLE", "LIVE_UNSUPPORTED", "VIDEO_MISMATCH"]);
+const recordingProblems = new Set(["PLAYER_REJECTED", "NO_AUDIO", "SABR_UNSUPPORTED", "FORMAT_UNAVAILABLE", "LIVE_UNSUPPORTED", "VIDEO_MISMATCH"]);
+// A song that asks for a sign-in is the right recording, only locked: the queue passes it over, but no other one is looked for.
+const songProblems = new Set([...recordingProblems, "SPOTIFY_MATCH", "AUTH_REQUIRED"]);
 const passing = {movedOn: false, count: 0, most: 5}; // More in a row means something else is wrong.
 
 function passOver(problem) {
@@ -1518,7 +1522,11 @@ async function accountAction(provider, action, atLaunch = false) {
     }
     for (const key of feedPages.keys()) if (key.startsWith(provider + ":")) feedPages.delete(key);
     accountPlaylists.delete(provider);
-    if (provider === "youtube") forgetPersonal();
+    if (provider === "youtube") {
+      forgetPersonal();
+      // What YouTube refuses, and what it finds, can change with the account.
+      for (const map of [refusedRecordings, missingRecordings]) map.clear();
+    }
     // A fresh sign-in makes that account the catalogue for Home, Discover and Online Library.
     if (action === "verifyProvider" && result.name && (provider === "spotify" || onlineSource() === "local")) {
       setSettings({source: provider});

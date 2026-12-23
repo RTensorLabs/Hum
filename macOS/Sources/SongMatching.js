@@ -145,11 +145,11 @@ const createSongMatching = vocabulary => {
 
   const sameWords = (a, b) => a.replaceAll(" ", "") === b.replaceAll(" ", "");
   /** "Dave Brubeck" and "The Dave Brubeck Quartet", but never a tribute act. */
-  const sameAct = (a, b) => {
+  const sameAct = (a, b, respelled = true) => {
     if (sameWords(a, b)) return true;
     const [small, large] = [split(a), split(b)].sort((x, y) => x.length - y.length);
     const alike = (x, y) => { let at = 0; while (at < x.length && x[at] === y[at]) at++; return x === y || near(x, y) || at >= 5 && at >= Math.min(x.length, y.length) * 0.75; };
-    if (small.length === large.length) return small.every((word, at) => alike(word, large[at]));
+    if (small.length === large.length) return respelled && small.every((word, at) => alike(word, large[at]));
     return small.length >= 2 && small.every(word => large.includes(word)) && large.every(word => small.includes(word) || sameActWords.has(word));
   };
   const said = song => ` ${text(song.title + " " + (song.artist || ""))} `;
@@ -158,14 +158,14 @@ const createSongMatching = vocabulary => {
     const length = Number(item.durationMs), apart = Math.abs(length - Number(song.durationMs));
     if (!(length > 0) || !(Number(song.durationMs) > 0) || apart > Math.max(length * otherCut, lengthOfRelabelled(length))) return null;
     const a = read(item.title), b = read(song.title);
-    let steps = a.label === b.label ? 0 : labelStep, unsaid = false;
+    let steps = a.label === b.label ? 0 : labelStep, unsaid = false, respelled = false;
     if (a.whole.join(" ") !== b.whole.join(" ")) {
       if (a.kinds !== b.kinds) return null;
       // The names alone, or all the words when one title uses a dash where the other has none.
       let name = compared(a.core, b.core), rest = [leftover(a.details, b.details), leftover(a.subtitle, b.subtitle)];
       if (!name) { name = compared(a.whole, b.whole); rest = []; }
       if (!name) return null;
-      if (name === "unsaid") unsaid = true; else if (name === "respelled") steps += labelStep;
+      if (name === "unsaid") unsaid = true; else if (name === "respelled") { respelled = true; steps += labelStep; }
       // Which remix, which concert, which subtitle: two different answers are two recordings, one answer leaves a doubt.
       if (rest.some(({mine, theirs}) => mine.length && theirs.length)) return null;
       if (rest.some(({mine, theirs}) => mine.length || theirs.length)) unsaid = true;
@@ -179,12 +179,14 @@ const createSongMatching = vocabulary => {
     // One shared name is not enough: every performance of a symphony credits its composer.
     if (absent.length === mine.length || absent.length && extra.length) return null;
     if (!theirs.some(name => sameWords(name, mine[0]))) steps += labelStep;
+    // A letter apart can be a spelling ("color") or another name altogether ("Stars" and "Scars", "Prince" and "Princess").
+    if (!mine.some(x => credited.some(y => sameAct(x, y, false)))) respelled = true;
     if (absent.length || extra.length) steps += extra.length ? extraArtistStep : Math.min(extraArtistStep, absent.length * missingArtistStep);
     const most = unsaid ? toTheSecond : steps >= labelStep ? lengthOfRelabelled(length) : lengthOfSame(length);
     // Of two that are otherwise alike, the one closer in length.
-    if (apart <= most) return steps + Math.floor(apart / 1000) * secondStep + (unsaid ? unsaidStep : 0);
+    if (apart <= most) return steps + Math.floor(apart / 1000) * secondStep + (unsaid || respelled ? unsaidStep : 0);
     // Not this very recording, but the artist's own song in another length.
-    if (unsaid || a.kinds || absent.length || extra.length || apart > length * otherCut || a.core.every(word => sections.has(word))) return null;
+    if (unsaid || respelled || a.kinds || absent.length || extra.length || apart > length * otherCut || a.core.every(word => sections.has(word))) return null;
     return cutStep * (1 + apart / length) + steps;
   };
   // Videos are often titled "Artist - Song", or "Artist「Song」" in Japan.

@@ -247,7 +247,7 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, pre
   const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId)
     : preference.aacOnly ? formats.filter(f => f.mime_type?.startsWith('audio/mp4;') && /codecs="?mp4a\./i.test(f.mime_type))
     : formats;
-  if (!compatible.length) throw failure('FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
+  if (!compatible.length) throw failure(requiredFormat ? 'FORMAT_CHANGED' : 'FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
   // A pinned itag (seek / URL refresh) is already the chosen rendition; it is not re-ranked.
   const ranked = requiredFormat ? compatible : rankAudioFormats(compatible, preference);
   if (!ranked.length) {
@@ -275,7 +275,7 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, pre
       // bytes twice and added a CDN round trip before the user could hear anything.
       const contentLength = [format.content_length, target.searchParams.get('clen')].map(Number).find(n => Number.isSafeInteger(n) && n > 0) || 0;
       if (requiredFormat && (contentLength !== requiredFormat.contentLength || format.mime_type?.split(';')[0] !== requiredFormat.mimeType))
-        throw failure('FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio bytes`);
+        throw failure('FORMAT_CHANGED', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio bytes`);
       emitMetadata(id, info);
       const { codec, bitrate, averageBitrate, sampleRate, channels, audioQuality } = describeFormat(format);
       return { url: target.href, contentLength, formatId: Number(format.itag), mimeType: format.mime_type?.split(';')[0] || null, headers,
@@ -450,7 +450,7 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   for (const stage of stages) {
     if (errors.length && hopeless(guestsTried)) break;
     // Attestation only helps when YouTube asked for it (or withheld audio from the plain request).
-    if (!forceProof && stage[0]?.[1] && errors.length && !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'FORMAT_UNAVAILABLE'].includes(e.code))) continue;
+    if (!forceProof && stage[0]?.[1] && errors.length && !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'FORMAT_UNAVAILABLE', 'FORMAT_CHANGED'].includes(e.code))) continue;
     if (stage.some(([client]) => GUEST_CLIENTS.includes(client))) guestsTried = true;
     const found = await tryAll(stage);
     if (found) return found.stream;
