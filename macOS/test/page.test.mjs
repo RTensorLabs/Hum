@@ -246,7 +246,7 @@ test('songs match in every way the two services name them, as on Android', () =>
   app.run('globalThis').cases = JSON.parse(read('../app/src/test/resources/recording-match.json'));
   const wrong = app.run(`cases.map(([title, artist, durationMs, t, a, d, wanted]) => {
     const song = {title, artist, durationMs}, other = {title: t, artist: a, durationMs: d};
-    const found = matching.exact(song, other) ? "exact" : matching.near(song, other) ? "near" : "no";
+    const found = ({null: "no", 0: "exact"})[matching.distance(song, other)] || "close";
     return found === wanted ? "" : found + " instead of " + wanted + ": " + title + " / " + t;
   }).filter(Boolean).join("\\n")`);
   assert.equal(wrong, '');
@@ -329,4 +329,27 @@ test('Spotify search asks for new songs and lists playlists', async () => {
   await wait();
   assert.equal(app.posts.find(post => post.method === 'search').args.recent, true);
   assert.match(app.run('onlineSearchResults("band")'), /Track 1[\s\S]*Playlists[\s\S]*This Is Band/);
+});
+
+test('every song, of every genre, matches however YouTube labels it, and never another version', () => {
+  const app = page();
+  app.run('globalThis').songs = JSON.parse(read('../app/src/test/resources/spotify-songs.json'));
+  const wrong = app.run(`songs.flatMap(([title, artist, durationMs]) => {
+    const song = {id: "s", title, artist, durationMs}, names = artist.split(", ");
+    const plain = title.replace(/\\s*[([].*$|\\s+-\\s.*$/, "");
+    const guest = /\\b(feat|with)\\b/i.test(title), labelled = plain !== title;
+    const found = (t, a = artist, ms = durationMs) => !!matching.best(song, [{title: t, artist: a, durationMs: ms}]);
+    const yes = {itself: found(title), rounded: found(title, artist, Math.ceil(durationMs / 1000) * 1000), capitals: found(title.toUpperCase()),
+      "official audio": found(title + " (Official Audio)"), video: found(names[0] + " - " + title + " (Official Music Video)", names[0]),
+      "first artist": found(title, names[0]), "&": found(title, names.join(" & ")), topic: found(title, names[0] + " - Topic"),
+      remaster: found(title + " (Remastered)"), explicit: found(title + " (Explicit)"), "album version": found(title + " (Album Version)"),
+      "a film": /from/i.test(title) || found(title + ' (From "Some Film")'), "any subtitle": found(title + " (Some Subtitle)")};
+    const no = {live: found(title + " (Live)"), remix: !/remix/i.test(title) && found(title + " (Remix)"), acoustic: found(title + " (Acoustic)"), karaoke: found(title + " (Karaoke)"),
+      slowed: found(title + " (Slowed + Reverb)"), language: found(title + " (Spanish Version)"), part: found(title + " (Part 2)"),
+      "another artist": found(title, "Somebody Else"), tribute: found(title, names[0] + " Tribute Band"), "another length": found(title, artist, durationMs + 15000),
+      "another song": found("Something Different"), "another guest": found(title + " (feat. Somebody Else)")};
+    return [...Object.entries(yes).filter(([, hit]) => !hit).map(([name]) => "missed " + name + ": " + title + " / " + artist),
+      ...Object.entries(no).filter(([, hit]) => hit).map(([name]) => "wrongly took " + name + ": " + title + " / " + artist)];
+  }).join("\\n")`);
+  assert.equal(wrong, '');
 });

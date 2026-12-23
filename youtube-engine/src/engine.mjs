@@ -179,7 +179,7 @@ async function tube() {
   return tubePromise;
 }
 
-async function search(api, query) {
+async function search(api, query, type = 'song') {
   const url = (() => { try { return new URL(query); } catch { return null; } })();
   if (url) {
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || !['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be', 'www.youtube-nocookie.com'].includes(url.hostname)) throw failure('LINK', 'Choose a valid YouTube link.');
@@ -193,7 +193,7 @@ async function search(api, query) {
     if (list && /^[A-Za-z0-9_-]{10,100}$/.test(list)) return (await api.music.getPlaylist(list)).contents?.map(track).filter(Boolean) || [];
     throw failure('LINK', 'Choose a YouTube video or playlist link.');
   }
-  const result = await api.music.search(query, { type: 'song' });
+  const result = await api.music.search(query, { type });
   return (result.contents || []).flatMap(s => s.contents || [s]).map(track).filter(Boolean);
 }
 /** Playlists matching the query. Optional: when YouTube refuses this search the songs still come back. */
@@ -521,6 +521,7 @@ globalThis.musicCall = async (id, method, args) => {
         musicLibraryPage = page;
         result = { sections: sections(page), hasMore: !!page.has_continuation }; break;
       }
+      case 'search-videos': result = { tracks: await search(api, String(args.query), 'video') }; break;
       case 'resolve': {
         const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
         const required = args.requiredFormat || null;

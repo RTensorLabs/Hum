@@ -118,13 +118,16 @@ systemLight.addEventListener("change", () => {
   if (view === "settings") renderPage();
 });
 
+// Spotify's page may first have to open: the native side allows 60 s for that and 35 s for the answer, and reports it.
+const requestLimit = {youtube: 35_000, spotify: 105_000};
+
 function providerRequest(provider, method, args = {}, action = "provider") {
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       requests.delete(id);
       reject(new Error(providerNames[provider] + " did not respond. Retry or check the connection in Settings."));
-    }, provider === "spotify" ? 105_000 : 35_000); // Spotify's page may first have to open; the native side times that itself.
+    }, requestLimit[provider] || requestLimit.youtube);
     requests.set(id, {resolve, reject, timeout});
     post(action, {provider, method, args, id});
   });
@@ -969,88 +972,136 @@ async function loadCollection(request, more = false) {
   }
 }
 
-// Is a song from one service the same recording as one from another? The rules are Android's (SpotifyModels.kt),
-// and app/src/test/resources/recording-match.json tests both. "Exact" is the same recording as both services name it.
-// "Near" is only asked when nothing matches exactly: the same performance under another label (a remaster, a single
-// version) or credited to another of its artists. A missed match is better than another edition.
+// Is a song from one service the same recording as one from another?
+// Two services rarely write a song's title the same way, so titles are read, not compared as text: each is taken apart into
+// its core name, its guests, its film, its version (live, a remix, another language, part 2) and labels that change nothing
+// (a remaster, "Official Audio", a subtitle). The same core name, one of the same artists, the same version and the same
+// length make the same recording, whatever else is written. The more is left unsaid, the closer the length has to be.
+// Android does the same (SpotifyModels.kt); recording-match.json and spotify-songs.json test both.
 const matching = (() => {
+  const set = words => new Set(words.split(" "));
   const letters = {ø: "o", ł: "l", đ: "d", ß: "ss", æ: "ae", œ: "oe", "&": " and "};
-  const decoration = /\b(official|audio|video|lyrics?|visuali[sz]er|hd|hq)\b/gi;
-  const film = /\s*(?:[([]\s*from\s+["“”]?([^)\]"“”]*)([^)\]]*)[)\]]|[-–—]\s*from\s+["“”'‘’]([^"“”]*)(.*)$)/i;
-  const guest = /\s*(?:[([]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]*)[)\]]|\s(?:feat\.?|ft\.|featuring)\s+(.*)$)/i;
-  const names = /\s+(?:feat\.?|ft\.?|and|with|x)\s+|[,;&]/i;
-  const part = /\s*(?:[([]([^()[\]]*)[)\]]|\s[-–—]\s(.*)$)/g;
-  const label = /^\s*(?:(?:19|20)\d\d\s+)?(?:digital(?:ly)?\s+)?(?:remaster(?:ed)?|radio edit|single|album|original|explicit|mono|stereo|soundtrack|bonus track)(?:\s+(?:version|edit|mix))?(?:\s+(?:19|20)\d\d)?\s*$/i;
-  const imitation = /\b(?:tribute|karaoke|covers?|lullaby|lullabies|style|famous|kids|players|orchestra|piano|instrumental)\b/;
-  const editions = ["live", "remix", "cover", "acoustic", "instrumental", "karaoke", "slowed", "sped", "remaster", "extended", "radio edit", "demo", "tribute"]
-    .map(name => [name, new RegExp(`\\b${name}(?:ed)?\\b`)]);
-  const all = pattern => new RegExp(pattern.source, "gi");
+  const bracket = /[([]([^()[\]]*)[)\]]/, dash = /\s+(?:[-–—]+|\|)\s+/;
+  const guestTail = /\s(?:feat\.?|ft\.?|featuring)\s+(.*)$/i, guestTag = /^\s*(?:feat\.?|ft\.?|featuring|with)\s+(.*)$/i, filmTag = /^\s*from\s+(.*)$/i;
+  const names = /\s+(?:feat\.?|ft\.?|and|with)\s+|[,;&]/i, year = /^(?:19|20)\d\d$/, digits = /^\d+$/;
+  const decoration = set("official audio video music lyric lyrics visualizer visualiser hd hq 4k mv clip");
+  const labels = set("remaster remastered digital digitally radio single album original version edit mix explicit clean mono stereo soundtrack bonus track deluxe anniversary edition ost motion picture the");
+  // Every language's English name, from the system: "(Hindi)" or "- Spanish Version" is a recording of its own.
+  const languages = () => {
+    const letter = [..."abcdefghijklmnopqrstuvwxyz"], names = new Intl.DisplayNames(["en"], {type: "language", fallback: "none"});
+    return letter.flatMap(a => letter.map(b => names.of(a + b)?.toLowerCase())).filter(name => /^\p{L}{3,}$/u.test(name || "")).concat("mandarin", "cantonese");
+  };
+  const versions = set("live remix cover acoustic instrumental karaoke slowed sped nightcore extended demo tribute unplugged orchestral symphonic reprise interlude intro outro "
+    + "session sessions medley mashup bootleg dub dubbed reverb 8d lofi piano acapella cappella part pt vol volume chapter act");
+  for (const name of languages()) versions.add(name);
+  // With a name in front these say which version it is: "Taylor's Version", "More Booty Mix".
+  const named = set("version mix edit remix flip rework");
+  const imitation = set("tribute karaoke cover covers lullaby lullabies style famous");
+  const otherActs = new Set([...imitation, "kids", "players", "orchestra", "piano", "instrumental"]);
+  // Share of a song's length the two services may differ by, and its bounds in milliseconds.
+  const tolerance = (share, least, most) => ({most, of: length => Math.max(least, Math.min(most, length * share))});
+  const sameName = tolerance(0.02, 2500, 6000), otherLabel = tolerance(0.03, 4000, 8000);
+  const toTheSecond = 2000; // YouTube Music gives whole seconds.
+  const likeness = 0.9, labelStep = 1, unsaidStep = 3, extraArtistStep = 0.5;
   const text = value => String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]+/g, "").toLowerCase().replace(/[\u0300-\u036f]+/g, "")
     .replace(/['’‘`´ʼ]/g, "").replace(/[øłđßæœ&]/g, letter => letters[letter]).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const filmOf = value => { const found = film.exec(value); return found ? text((found[1] || "") + (found[3] || "")) : ""; };
-  // Without the film's name. What follows it stays: (From "KING"/Arabic Version) is another version.
-  const withoutFilm = value => value.replace(all(film), (whole, a, inside, b, after) => {
-    const rest = ((inside || "") + (after || "")).replace(/^[\s"“”/|-]+|[\s"“”/|-]+$/g, "");
-    return rest ? " - " + rest : " ";
-  });
-  const version = value => { const plain = text(value); return editions.filter(([, pattern]) => pattern.test(plain)).map(([name]) => name).join(); };
-  const years = value => [...new Set(value.match(/\b(?:19|20)\d\d\b/g))].sort().join();
-  const title = value => text(withoutFilm(value.replace(all(guest), " ")).replace(decoration, " ")).replace(/\bremastered\b/g, "remaster");
-  const unlabelled = value => value.replace(part, (whole, inside, after) => label.test((inside || "") + (after || "")) ? "" : whole);
-  const artists = value => String(value || "").split(new RegExp(names.source, "gi")).map(name => text(name).replace(/ topic$/, "").replace(/^the /, "").trim()).filter(Boolean);
-  const words = value => new Set(value.split(" "));
-  const sameTitle = (a, b) => {
+  const words = value => new Set(value.split(" ").filter(Boolean));
+  const artists = value => String(value || "").split(names).map(name => text(name).replace(/ topic$/, "").replace(/^the /, "").trim()).filter(Boolean);
+  const alike = (a, b) => {
     if (!a || !b) return false;
     const x = words(a), y = words(b);
-    return a === b || [...x].filter(word => y.has(word)).length * 2 / (x.size + y.size) >= 0.9;
+    return a === b || [...x].filter(word => y.has(word)).length * 2 / (x.size + y.size) >= likeness;
   };
-  // A guest named in one title has to be named by the other service too, in its title or with its artists.
-  const guestsNamed = (from, other) => {
-    const known = ` ${text(other.title + " " + other.artist)} `;
-    const found = guest.exec(from.title);
-    return artists(found ? (found[1] || "") + (found[2] || "") : "").every(name => known.includes(` ${name} `));
+  const read = raw => {
+    const guests = [], films = [], version = new Set(), label = new Set(), subtitles = [], tags = [];
+    const number = word => digits.test(word) && !year.test(word);
+    const withoutGuest = value => {
+      const found = guestTail.exec(value);
+      if (found) guests.push(...artists(found[1]));
+      return found ? value.slice(0, found.index) : value;
+    };
+    let rest = String(raw || "").trim();
+    // "(Everything I Do) I Do It for You": brackets at the start belong to the name.
+    const first = bracket.exec(rest);
+    if (first?.index === 0 && text(rest.slice(first[0].length))) rest = first[1] + " " + rest.slice(first[0].length);
+    for (let found; (found = bracket.exec(rest));) { tags.push(found[1]); rest = rest.slice(0, found.index) + " " + rest.slice(found.index + found[0].length); }
+    const [lead, ...more] = rest.split(dash);
+    const name = withoutGuest(lead).trim().replace(/\s+/g, " "), core = text(name);
+    for (const word of words(core)) if (versions.has(word)) version.add(word);
+    for (const tag of [...tags, ...more].map(withoutGuest)) {
+      const guest = guestTag.exec(tag);
+      if (guest) { guests.push(...artists(guest[1])); continue; }
+      for (const piece of tag.split(/[/;|]/)) {
+        const film = filmTag.exec(piece);
+        if (film) { if (text(film[1])) films.push(text(film[1])); continue; }
+        const all = [...words(text(piece))], said = all.filter(word => !decoration.has(word));
+        if (!said.length || said.every(number) && all.length > said.length) continue;
+        const special = said.filter(word => versions.has(word));
+        if (said.every(word => labels.has(word) || year.test(word))) {
+          for (const word of said) if (word !== "version" && word !== "the") label.add(word === "remastered" ? "remaster" : word);
+        } else if (special.length) {
+          for (const word of [...special, ...said.filter(word => number(word) && !special.includes("live"))]) version.add(word);
+        } else if (said.some(word => named.has(word) || number(word))) version.add(text(piece));
+        else subtitles.push(text(piece));
+      }
+    }
+    return {name, core, guests, films, subtitles, version: [...version].sort().join(), label: [...label].sort().join(), whole: [core, ...subtitles].join(" ")};
   };
+  // "Dave Brubeck" and "The Dave Brubeck Quartet", but never a tribute act.
   const sameAct = (a, b) => {
     if (a === b) return true;
     const [small, large] = [words(a), words(b)].sort((x, y) => x.size - y.size);
-    return small.size >= 2 && [...small].every(word => large.has(word)) && !imitation.test([...large].filter(word => !small.has(word)).join(" "));
+    return small.size >= 2 && [...small].every(word => large.has(word)) && ![...large].some(word => !small.has(word) && otherActs.has(word));
   };
-  const comparable = (a, b, share, least, most) => {
-    if (!(a.ms > 0 && b.ms > 0) || Math.abs(a.ms - b.ms) > Math.max(least, Math.min(most, a.ms * share)) || !a.artist.trim() || !b.artist.trim()) return false;
-    const x = filmOf(a.title), y = filmOf(b.title);
-    return (!x || !y || x === y) && guestsNamed(a, b) && guestsNamed(b, a);
+  const said = song => ` ${text(song.title + " " + (song.artist || ""))} `;
+  /** How far a song is from the item: null when it is another recording, 0 when both services say the same, more for each thing only one says. */
+  const distance = (item, song) => {
+    const mineMs = Number(item.durationMs), length = Math.abs(mineMs - Number(song.durationMs));
+    if (!(mineMs > 0) || !(Number(song.durationMs) > 0) || length > otherLabel.most) return null;
+    const a = read(item.title), b = read(song.title);
+    if (a.version !== b.version || !(alike(a.core, b.core) || alike(a.whole, b.whole))) return null;
+    if (a.films.length && b.films.length && !a.films.some(x => b.films.some(y => alike(x, y)))) return null;
+    const saidA = said(item), saidB = said(song), missing = (names, where) => names.some(name => !where.includes(` ${name} `));
+    if (missing(b.guests, saidA) || missing([...words(text(song.artist))].filter(word => imitation.has(word)), saidA)) return null;
+    const mine = artists(item.artist), theirs = artists(song.artist);
+    if (!mine.some(x => theirs.some(y => sameAct(x, y)))) return null;
+    let steps = (a.label !== b.label ? labelStep : 0) + (theirs.includes(mine[0]) ? 0 : labelStep);
+    // Something only one of them says could be another recording, so the length has to agree to the second.
+    const differ = !alike(a.whole, b.whole), unsaid = missing(a.guests, saidB) || differ;
+    if (differ && a.subtitles.some(x => !b.subtitles.includes(x)) && b.subtitles.some(x => !a.subtitles.includes(x))) return null;
+    if (unsaid) steps += unsaidStep;
+    const most = (unsaid ? toTheSecond : steps ? otherLabel.of(mineMs) : sameName.of(mineMs));
+    return length <= most ? steps : null;
   };
-  const song = item => ({title: String(item.title || ""), artist: String(item.artist || ""), ms: Number(item.durationMs)});
-  const exact = (item, candidate) => {
-    const a = song(item), b = song(candidate);
-    return comparable(a, b, 0.02, 2500, 6000) && version(a.title) === version(b.title)
-      && (!version(a.title).includes("remaster") || years(a.title) === years(b.title))
-      && sameTitle(title(a.title), title(b.title)) && artists(b.artist).includes(artists(a.artist)[0]);
+  // Videos are often titled "Artist - Song".
+  const withoutArtist = song => {
+    const [lead, ...rest] = String(song.title || "").split(" - "), named = artists(lead), by = artists(song.artist);
+    return rest.length && named.length && named.every(name => by.includes(name)) ? {...song, title: rest.join(" - ")} : song;
   };
-  const near = (item, candidate) => {
-    const a = song(item), b = song(candidate);
-    if (!comparable(a, b, 0.03, 4000, 8000)) return false;
-    const x = unlabelled(withoutFilm(a.title)), y = unlabelled(withoutFilm(b.title)), others = artists(b.artist);
-    return version(x) === version(y) && sameTitle(title(x), title(y)) && artists(a.artist).some(name => others.some(other => sameAct(name, other)));
-  };
+  /** The recording to play for the item: the closest one, and of equals the one listed first. */
   const best = (item, candidates) => {
-    const found = candidates.filter(candidate => exact(item, candidate));
-    const credits = ` ${text(item.title + " " + item.artist)} `;
-    return found.find(candidate => artists(candidate.artist).every(name => credits.includes(` ${name} `))) || found[0]
-      || candidates.find(candidate => near(item, candidate));
+    const known = said(item);
+    let found, least = Infinity;
+    for (const song of candidates) {
+      const steps = distance(item, withoutArtist(song));
+      const total = steps === null ? Infinity : steps + (artists(song.artist).every(name => known.includes(` ${name} `)) ? 0 : extraArtistStep);
+      if (total < least) { least = total; found = song; }
+    }
+    return found;
   };
   /** A second, shorter search for when the full title and every artist found nothing. */
-  const plainQuery = item => (unlabelled(withoutFilm(String(item.title || "").replace(all(guest), " "))).trim() + " " + String(item.artist || "").split(", ")[0]).trim();
-  return {exact, near, best, plainQuery};
+  const plainQuery = item => (read(item.title).name + " " + String(item.artist || "").split(", ")[0]).trim();
+  return {distance, best, plainQuery};
 })();
 
 /** YouTube's recording of a Spotify song; the answer is kept, so the next song can be found before its turn. */
 async function findRecording(item) {
   const known = recordingMatches.get(item.id);
   if (known) return known;
-  const search = async query => matching.best(item, ((await providerRequest("youtube", "search-songs", {query: query.slice(0, 400)})).tracks || []).filter(videoID));
+  const search = async (query, method = "search-songs") => matching.best(item, ((await providerRequest("youtube", method, {query: query.slice(0, 400)})).tracks || []).filter(videoID));
   const full = (item.title + " " + (item.artist || "")).trim(), plain = matching.plainQuery(item);
-  const match = await search(full) || (plain === full ? null : await search(plain));
+  const match = await search(full) || (plain === full ? null : await search(plain))
+    || await search(plain, "search-videos"); // Some songs are on YouTube only as the artist's own video.
   if (!match) throw Object.assign(new Error("No matching recording was found on this Mac or YouTube Music."), {problem: "SPOTIFY_MATCH"});
   if (recordingMatches.size >= 256) recordingMatches.delete(recordingMatches.keys().next().value);
   recordingMatches.set(item.id, videoID(match));
@@ -1065,10 +1116,10 @@ function localRecording(item) {
 // One song nobody can play must not end the queue. A song the queue moved on to by itself (or with Next) is passed over
 // when the problem is that song; a song you picked keeps its error, and so does a problem the next song would have too.
 const songProblems = new Set(["SPOTIFY_MATCH", "PLAYER_REJECTED", "NO_AUDIO", "LIVE_UNSUPPORTED", "VIDEO_MISMATCH"]);
-const passing = {movedOn: false, count: 0};
+const passing = {movedOn: false, count: 0, most: 5}; // More in a row means something else is wrong.
 
 function passOver(problem) {
-  if (!passing.movedOn || !songProblems.has(problem) || passing.count >= 5 || !onlineQueue[onlineIndex + 1]) return false;
+  if (!passing.movedOn || !songProblems.has(problem) || passing.count >= passing.most || !onlineQueue[onlineIndex + 1]) return false;
   passing.count++;
   notify("Skipped " + onlineNow.item.title + ": it isn’t available to play.");
   stepOnline(1);

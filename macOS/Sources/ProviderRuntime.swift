@@ -56,6 +56,9 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private var spotifyLoading = false
     private var spotifyWaiting: [String: (String, [String: Any])] = [:]
     private var spotifyWatch: Task<Void, Never>?
+    /// Seconds for Spotify's page to open, and then for it to answer; Providers.js waits a little longer than both.
+    private static let spotifyPageLimit: TimeInterval = 60
+    private static let spotifyAnswerLimit: TimeInterval = 35
     private var spotifyCalls = Set<String>()
     private let webData = WKWebsiteDataStore.default()
     private var spotifySigningIn = false
@@ -109,7 +112,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             }
         } else {
             guard provider == "youtube",
-                  ["verify-session", "home", "search", "search-songs", "search-playlists", "music-library",
+                  ["verify-session", "home", "search", "search-songs", "search-videos", "search-playlists", "music-library",
                    "resolve", "confirm-playback", "explore", "browse", "collection", "radio", "related",
                    "playlists", "playlist-tracks", "playlist-create", "playlist-rename", "playlist-delete",
                    "playlist-add", "playlist-remove", "rate-song", "report-playback"].contains(method) else {
@@ -161,7 +164,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         guard let page = spotify else { fail(id, "Spotify could not load the catalogue. Reconnect in Settings."); return }
         spotifyCalls.insert(id)
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(35))
+            try? await Task.sleep(for: .seconds(Self.spotifyAnswerLimit))
             guard let self, self.spotifyCalls.remove(id) != nil else { return }
             // A page that stopped answering is opened again for the next request.
             if self.spotify === page { self.spotifyReady = false }
@@ -505,7 +508,8 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private func watchSpotify() {
         spotifyWatch?.cancel()
         spotifyWatch = Task { @MainActor [weak self] in
-            for _ in 0..<240 {
+            let limit = Date.now + Self.spotifyPageLimit
+            while Date.now < limit {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled, let self, let view = self.spotify, !self.spotifyReady else { return }
                 let ready = try? await view.evaluateJavaScript("location.origin === 'https://open.spotify.com' && document.readyState !== 'loading'") as? Bool
