@@ -25,6 +25,15 @@ All notable changes to Hum. Newest first. Every release adds an entry here and u
 - Another app on the phone can no longer pose as Hum to control playback or read the library.
 - A crafted CSV playlist can no longer tie up an import for minutes.
 
+### Known
+- Dragging a song in Up next does not scroll the list; to move it a long way, use “Play next” in its menu.
+- The recap counts your latest 2,000 plays.
+- Apple Music account playback is not available on 32-bit phones; Hum says so instead of failing.
+- Apple Music account playback is experimental and was built for Android 11 and newer; on Android 9 or 10 it may not start.
+- A playlist in the search results shows its author, not its song count: YouTube does not send the count with search results.
+- Connecting YouTube Music after choosing a Google account still opens Google’s sign-in page: Google does not let other apps reuse the phone’s Google login.
+- Spotify accounts made with Google, Apple or Facebook cannot use those buttons inside Hum: sign in with the account’s email or phone number.
+
 ## 0.4.0-beta.20 (versionCode 64)
 
 ### New
