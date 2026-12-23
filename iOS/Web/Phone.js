@@ -145,6 +145,8 @@ sidebar = function () {
 
 /* ---------- mini player and full player ---------- */
 let playerOpen = false;
+// The page behind the open player is out of reach for VoiceOver and keyboards, as it is for a finger.
+const coverPage = covered => { for (const part of document.querySelectorAll(".top, #scroll, #dock")) part.inert = covered; };
 renderVolume = () => {};
 setRoomStack = () => {};
 
@@ -155,6 +157,7 @@ function openPlayer() {
   const sheet = $("player");
   sheet.style.transform = "";
   sheet.inert = false;
+  coverPage(true);
   $("win").classList.add("player-open");
   syncRoom();
   queuePanel();
@@ -165,6 +168,7 @@ function closePlayer() {
   playerOpen = false;
   $("player").style.transform = "";
   $("player").inert = true;
+  coverPage(false);
   $("win").classList.remove("player-open");
   queueOpen = false;
   $("win").classList.remove("q-open");

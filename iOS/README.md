@@ -3,19 +3,15 @@
 Version 0.1.0, iOS 17 or later. UIKit around one web view, sharing the Mac app's player, account code and
 page logic, and Android's YouTube Music engine and Spotify catalogue.
 
-**This has not been built in Xcode or run on an iPhone yet.** It was written on a Mac without Xcode and tried
-as a Mac Catalyst app made from the same sources (below).
+**This has not run on a real iPhone yet.** It is built with Xcode 27.3 and was tried in the iOS 27.3 simulator,
+on an iPhone 17 and an iPhone SE. The simulator does not draw the lock screen's buttons, for any app, but they work.
 
-## Put it on an iPhone with SideStore
+## Put it on an iPhone
 
-SideStore installs Hum with a free Apple ID and renews it on the phone itself, so the seven-day limit does not
-need the computer again. A free Apple ID allows three such apps at a time, SideStore included.
-
-1. `./iOS/build-ipa.sh` makes `iOS/build/ipa/Hum.ipa`. It needs Xcode, but no account: SideStore signs the app.
-2. Set SideStore up once, by cable, with [its own guide](https://docs.sidestore.io/docs/installation/prerequisites).
-3. Send `Hum.ipa` to the iPhone (AirDrop, Files) and add it with the + in SideStore's My Apps.
-4. Keep LocalDevVPN connected, on Wi-Fi, whenever SideStore installs or renews. An iOS update can end the
-   pairing with the computer; the first setup's pairing step is then needed again.
+[INSTALL.md](INSTALL.md) is the guide for people who want to use Hum. The file they install comes from
+`./iOS/build-ipa.sh`, which makes `iOS/build/ipa/Hum.ipa`. It needs Xcode, but no account: SideStore, AltStore
+or iloader signs the app with the person's own Apple ID. `sidestore.json` is the source SideStore and AltStore
+read; list each release in it, newest first.
 
 ## Run it from Xcode
 

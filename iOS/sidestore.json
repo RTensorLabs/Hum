@@ -1,0 +1,36 @@
+{
+  "name": "Hum",
+  "subtitle": "A music player for YouTube Music, Spotify's catalogue and your own files",
+  "description": "Hum for iPhone. The guide: https://github.com/RTensorLabs/Hum/blob/ios/iOS/INSTALL.md",
+  "iconURL": "https://raw.githubusercontent.com/RTensorLabs/Hum/ios/iOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/RTensorLabs/Hum",
+  "tintColor": "#ffa6c0",
+  "apps": [
+    {
+      "name": "Hum",
+      "bundleIdentifier": "com.rtensorlabs.hum.ios",
+      "developerName": "RTensorLabs",
+      "subtitle": "Test version",
+      "localizedDescription": "Plays YouTube Music, uses Spotify for its catalogue and suggestions, and plays your own audio files. This is a test version that has not run on a real iPhone yet.",
+      "iconURL": "https://raw.githubusercontent.com/RTensorLabs/Hum/ios/iOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#ffa6c0",
+      "category": "entertainment",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "1",
+          "date": "2026-12-24",
+          "localizedDescription": "The first test version.",
+          "downloadURL": "https://github.com/RTensorLabs/Hum/releases/download/v0.1.0-ios/Hum.ipa",
+          "size": 573963,
+          "minOSVersion": "17.0"
+        }
+      ]
+    }
+  ],
+  "news": []
+}
