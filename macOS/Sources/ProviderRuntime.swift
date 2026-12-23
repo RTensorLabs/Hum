@@ -55,6 +55,8 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     /// The Spotify page is on its way; every load ends in `drainSpotify`.
     private var spotifyLoading = false
     private var spotifyWaiting: [String: (String, [String: Any])] = [:]
+    private var spotifyWatch: Task<Void, Never>?
+    private var spotifyCalls = Set<String>()
     private let webData = WKWebsiteDataStore.default()
     private var spotifySigningIn = false
     var reply: ((String, [String: Any]) -> Void)?
@@ -156,8 +158,18 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
 
     private func spotifyCall(_ id: String, method: String, args: [String: Any]) {
         let input = ["id": id, "operation": method, "args": args] as [String: Any]
-        spotify?.callAsyncJavaScript("return await humSpotifyCatalogue(raw)", arguments: ["raw": Self.json(input)],
+        guard let page = spotify else { fail(id, "Spotify could not load the catalogue. Reconnect in Settings."); return }
+        spotifyCalls.insert(id)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(35))
+            guard let self, self.spotifyCalls.remove(id) != nil else { return }
+            // A page that stopped answering is opened again for the next request.
+            if self.spotify === page { self.spotifyReady = false }
+            self.fail(id, "Spotify took too long to respond. Check your connection and retry.")
+        }
+        page.callAsyncJavaScript("return await humSpotifyCatalogue(raw)", arguments: ["raw": Self.json(input)],
                                      in: nil, in: .page) { [weak self] result in
+            guard self?.spotifyCalls.remove(id) != nil else { return }
             if case let .success(value) = result, let data = value as? String, let message = Self.decode(data) {
                 if let output = message["result"] as? [String: Any], message["ok"] as? Bool == true {
                     self?.reply?(id, output)
@@ -166,6 +178,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
                                ? "Connect Spotify in Settings to continue." : "Spotify could not return this catalogue. Reconnect or retry.")
                 }
             } else {
+                if self?.spotify === page { self?.spotifyReady = false }
                 self?.fail(id, "Spotify could not load the catalogue. Reconnect in Settings.")
             }
         }
@@ -287,6 +300,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     func disconnect(_ provider: String) async {
         if provider == "spotify" {
             spotify?.stopLoading()
+            spotifyWatch?.cancel()
             spotifyReady = false
             spotify = nil
             spotifyWindow?.close()
@@ -459,13 +473,63 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         if spotify == nil { spotify = browser(spotify: true) }
         if !show {
             spotifyLoading = true
-            spotify?.load(URLRequest(url: URL(string: "https://open.spotify.com/")!))
+            Task { @MainActor [weak self] in
+                let rules = await Self.catalogueRules()
+                guard let self, let view = self.spotify, self.spotifyWindow == nil else { return }
+                let controller = view.configuration.userContentController
+                controller.removeAllContentRuleLists()
+                if let rules { controller.add(rules) }
+                view.load(URLRequest(url: URL(string: "https://open.spotify.com/")!))
+            }
         } else if let spotify {
             if let spotifyWindow { spotifyWindow.makeKeyAndOrderFront(nil); return }
+            spotify.configuration.userContentController.removeAllContentRuleLists()
             spotifySigningIn = true
             spotifyLoading = true
             spotifyWindow = present(spotify, title: "Sign in to Spotify")
             spotify.load(URLRequest(url: Self.spotifyLogin))
+        }
+    }
+
+    /// The catalogue needs Spotify's own scripts and styles; its trackers, ads, fonts and pictures only delay the first answer.
+    private static func catalogueRules() async -> WKContentRuleList? {
+        let own = ["spotify", "spotifycdn"].map {
+            #"{"trigger":{"url-filter":"^https://([a-z0-9-]+\\.)*\#($0)\\.com[:/]"},"action":{"type":"ignore-previous-rules"}}"#
+        }.joined(separator: ",")
+        let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},\#(own),{"trigger":{"url-filter":".*","resource-type":["image","font","media"]},"action":{"type":"block"}}]"#
+        return try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "hum-spotify-catalogue", encodedContentRuleList: rules)
+    }
+
+    /// Puts the catalogue script in as soon as Spotify's page can run it. Waiting for everything the page goes on
+    /// to load took longer than a request may on a slow connection.
+    private func watchSpotify() {
+        spotifyWatch?.cancel()
+        spotifyWatch = Task { @MainActor [weak self] in
+            for _ in 0..<240 {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self, let view = self.spotify, !self.spotifyReady else { return }
+                let ready = try? await view.evaluateJavaScript("location.origin === 'https://open.spotify.com' && document.readyState !== 'loading'") as? Bool
+                guard !Task.isCancelled else { return }
+                if ready == true { self.attachSpotify(view); return }
+            }
+            guard let self, !self.spotifyReady, self.spotifyWindow == nil else { return }
+            self.spotify?.stopLoading()
+            self.drainSpotify("Spotify took too long to open. Check your connection and retry.")
+        }
+    }
+
+    private func attachSpotify(_ webView: WKWebView) {
+        guard let asset = Bundle.main.url(forResource: "catalogue", withExtension: "js", subdirectory: "spotify"),
+              let script = try? String(contentsOf: asset, encoding: .utf8) else {
+            drainSpotify("Spotify’s catalogue is missing. Rebuild Hum to restore it.")
+            return
+        }
+        webView.evaluateJavaScript("if (typeof window.humSpotifyCatalogue !== 'function') { window.humSpotifyCatalogue = "
+            + script + "\n } void 0;") { [weak self, weak webView] _, error in
+            guard let self, let webView, webView === self.spotify, webView.url?.host == "open.spotify.com" else { return }
+            self.spotifyReady = error == nil
+            self.drainSpotify(error == nil ? nil : "Spotify did not expose its catalogue.")
+            if error == nil { self.finishSpotifySignIn() }
         }
     }
 
@@ -511,29 +575,20 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         if webView === spotify {
             spotifyReady = false
             spotifyLoading = true
+            watchSpotify()
         }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if webView === youtubeAccount { finishYouTubeSignIn(webView) }
-        guard webView === spotify else { return }
-        guard webView.url?.host == "open.spotify.com",
-              let asset = Bundle.main.url(forResource: "catalogue", withExtension: "js", subdirectory: "spotify"),
-              let script = try? String(contentsOf: asset, encoding: .utf8) else {
-            drainSpotify("Finish Spotify sign-in and verify the connection in Settings.")
-            return
-        }
-        webView.evaluateJavaScript("if (typeof window.humSpotifyCatalogue !== 'function') { window.humSpotifyCatalogue = "
-            + script + "\n } void 0;") { [weak self, weak webView] _, error in
-            guard let self, let webView, webView === self.spotify, webView.url?.host == "open.spotify.com" else { return }
-            self.spotifyReady = error == nil
-            self.drainSpotify(error == nil ? nil : "Spotify did not expose its catalogue.")
-            if error == nil { self.finishSpotifySignIn() }
-        }
+        guard webView === spotify, !spotifyReady else { return }
+        if webView.url?.host == "open.spotify.com" { attachSpotify(webView) }
+        else { drainSpotify("Finish Spotify sign-in and verify the connection in Settings.") }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if webView === spotify, (error as NSError).code != NSURLErrorCancelled {
+        if webView === spotify, !spotifyReady, (error as NSError).code != NSURLErrorCancelled {
+            spotifyWatch?.cancel()
             drainSpotify("Could not open Spotify. Check your connection and retry.")
         }
     }

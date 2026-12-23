@@ -79,3 +79,33 @@ test('Home skips shelf types it cannot read and keeps the category chips', async
   assert.equal(calls.at(-1).params, 'F');
   await assert.rejects(fetchHomePage(api, 'Gone', first.chips), { code: 'FEED_FILTER' });
 });
+
+const lockupItem = (title, command) => ({ lockupViewModel: { metadata: { lockupMetadataViewModel: { title: { content: title } } },
+  contentImage: { thumbnailViewModel: { image: { sources: [{ url: 'https://art.test/a', width: 60, height: 60 }] } } },
+  rendererContext: { commandContext: { onTap: { innertubeCommand: command } } } } });
+const speedDial = { musicGridCarouselShelfViewModel: { header: { sectionHeaderViewModel: { headline: { content: 'Speed dial' } } }, contents: [
+  lockupItem('One song', watch('ccccccccccc')),
+  lockupItem('One album', { browseEndpoint: { browseId: 'MPREalbum', browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_ALBUM' } } } }),
+  lockupItem('Nothing to open', {}) ] } };
+const queue = { queueDatas: [{ content: { playlistPanelVideoRenderer: { videoId: 'ccccccccccc', lengthText: { runs: [{ text: '3:05' }] },
+  longBylineText: { runs: [{ text: 'A Singer', navigationEndpoint: { browseEndpoint: { browseId: 'UCsinger' } } }, { text: ' • ' }, { text: 'Some Album' }] } } } }] };
+const homeApi = (home, queued = async () => ({ success: true, data: queue })) => ({ actions: { execute: async (path, body) =>
+  path === '/music/get_queue' ? queued(body) : { success: true, data: typeof home === 'function' ? home(body) : home } } });
+
+test('the newer view model shelf is read beside the older shelves, with its artists named', async () => {
+  const page = await fetchBrowsePage(homeApi(full([speedDial, shelf])), 'FEmusic_home');
+  const mapped = sections(page);
+  assert.deepEqual(mapped.map(item => item.title), ['Speed dial', 'Next page']);
+  assert.deepEqual(mapped[0].items.map(item => [item.title, item.kind, item.artist, item.subtitle, item.durationMs]),
+    [['One song', 'song', 'A Singer', 'A Singer', 185000], ['One album', 'album', '', 'Album', 0]]);
+});
+test('songs from the newer shelf still show when their artists cannot be fetched', async () => {
+  const page = await fetchBrowsePage(homeApi(full([speedDial]), async () => { throw new Error('400'); }), 'FEmusic_home');
+  assert.deepEqual(sections(page)[0].items[0], { ...sections(page)[0].items[0], title: 'One song', artist: '', subtitle: '' });
+});
+test('the Home fallback shows Speed dial with its artists', async () => {
+  const home = await fetchHomePage(homeApi(full([speedDial, shelf])));
+  const [dial] = sections(home.page);
+  assert.equal(dial.title, 'Speed dial');
+  assert.equal(dial.items[0].artist, 'A Singer');
+});

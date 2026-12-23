@@ -240,3 +240,93 @@ test('every colour the styles use is defined', () => {
   const used = new Set([...read('Sources/Hum.css').matchAll(/var\((--[\w-]+)\)/g)].map(match => match[1]));
   assert.deepEqual([...used].filter(name => !defined.has(name)), []);
 });
+
+test('songs match in every way the two services name them, as on Android', () => {
+  const app = page();
+  app.run('globalThis').cases = JSON.parse(read('../app/src/test/resources/recording-match.json'));
+  const wrong = app.run(`cases.map(([title, artist, durationMs, t, a, d, wanted]) => {
+    const song = {title, artist, durationMs}, other = {title: t, artist: a, durationMs: d};
+    const found = matching.exact(song, other) ? "exact" : matching.near(song, other) ? "near" : "no";
+    return found === wanted ? "" : found + " instead of " + wanted + ": " + title + " / " + t;
+  }).filter(Boolean).join("\\n")`);
+  assert.equal(wrong, '');
+});
+
+const recording = n => ({id: 'yt:' + video(n), title: 'Track ' + n, artist: 'Band', durationMs: 200000});
+
+test('the queue passes over a Spotify song YouTube does not have, but a picked one keeps its error', async () => {
+  const app = page(({method, args}) => {
+    if (method !== 'search-songs') return {};
+    const n = args.query.match(/Track (\d)/)[1];
+    return {tracks: n === '2' ? [] : [recording(n)]};
+  });
+  const click = rows(app, 'spotify', [track(1), track(2), track(3)]);
+  click(0);
+  await wait();
+  assert.equal(app.run('onlineNow.videoId'), video(1));
+  app.run(`humUI.onlineEnded({videoId: ${JSON.stringify(video(1))}})`);
+  await wait(20);
+  assert.equal(app.run('onlineIndex'), 2);
+  assert.equal(app.run('onlineNow.videoId'), video(3));
+  click(1);
+  await wait(20);
+  assert.equal(app.run('onlineIndex'), 1);
+  assert.match(app.run('onlinePlayback.error'), /No matching recording/);
+});
+
+test('a song YouTube refuses is passed over, a lost connection is not', async () => {
+  const app = page();
+  rows(app, 'youtube', [song(1), song(2), song(3)])(0);
+  await wait();
+  app.run('stepOnline(1)');
+  await wait();
+  app.run(`humUI.onlinePlayback({videoId: ${JSON.stringify(video(2))}, playing: false, error: "Private video", problem: "PLAYER_REJECTED"})`);
+  await wait();
+  assert.equal(app.run('onlineIndex'), 2);
+  app.run('stepOnline(-1)');
+  app.run('stepOnline(1)');
+  await wait();
+  app.run(`onlineQueue.push(onlineQueue[0]); humUI.onlinePlayback({videoId: ${JSON.stringify(video(3))}, playing: false, error: "Offline", problem: "NETWORK"})`);
+  assert.equal(app.run('onlineIndex'), 2);
+});
+
+test('a Spotify song goes on with Spotify radio, and with YouTube radio when Spotify has none', async () => {
+  let mix = [track(1), track(7), track(8)];
+  const app = page(({provider, method, args}) => {
+    if (method === 'search-songs') return {tracks: [recording(args.query.match(/Track (\d)/)[1])]};
+    if (method === 'radio') return provider === 'spotify' ? {items: mix} : {tracks: [song(5)]};
+    return {};
+  }, {settings: {source: 'spotify'}});
+  rows(app, 'spotify', [track(1)])(0);
+  await wait(20);
+  assert.equal(app.run('onlineQueue.map(item => item.title).join()'), 'Track 1,Track 7,Track 8');
+  mix = [];
+  rows(app, 'spotify', [track(2)])(0);
+  await wait(20);
+  assert.equal(app.run('onlineQueue.map(item => item.title).join()'), 'Track 2,Song 5');
+});
+
+test('radio that failed once is asked again when the last song ends', async () => {
+  let online = false;
+  const app = page(({method}) => {
+    if (method !== 'radio') return {};
+    if (!online) throw new Error('offline');
+    return {tracks: [song(6)]};
+  });
+  rows(app, 'youtube', [song(1)])(0);
+  await wait();
+  online = true;
+  app.run(`humUI.onlineEnded({videoId: ${JSON.stringify(video(1))}})`);
+  await wait(20);
+  assert.equal(app.run('onlineNow.videoId'), video(6));
+});
+
+test('Spotify search asks for new songs and lists playlists', async () => {
+  const app = page(({provider, method}) => method === 'search' && provider === 'spotify'
+    ? {items: [track(1)], playlists: [{id: 'P'.repeat(22), kind: 'playlist', title: 'This Is Band', artist: '', artwork: ''}]} : {}, {settings: {source: 'spotify'}});
+  app.$('q').value = 'band';
+  app.run('view = "search"; searchOnline()');
+  await wait();
+  assert.equal(app.posts.find(post => post.method === 'search').args.recent, true);
+  assert.match(app.run('onlineSearchResults("band")'), /Track 1[\s\S]*Playlists[\s\S]*This Is Band/);
+});

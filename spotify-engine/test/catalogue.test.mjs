@@ -200,3 +200,19 @@ test('songs in an album carry the album cover, which Spotify sends once for the 
   const result = (await page().request('collection', {uri: `spotify:album:${playlist}`})).result;
   assert.deepEqual(result.items.map(row => [row.id, row.artwork]), [[next, 'https://i.scdn.co/image/album-large']]);
 });
+test('only the files needed for a query are read, and later queries still find theirs', async () => {
+  const p = page({otherAssets: 30});
+  assert.equal((await p.request('home')).ok, true);
+  const first = p.fetches.length;
+  assert(first < 24, `read ${first} files for one query`);
+  assert.equal((await p.request('search', {query: 'Afterimage'})).ok, true);
+  assert.equal(new Set(p.fetches.map(f => f.url)).size, p.fetches.length, 'no file is read twice');
+});
+test('search puts an artist\'s songs from this year near the top and brings playlists', async () => {
+  const p = page(); const r = await p.request('search', {query: 'mira', recent: true});
+  assert.equal(r.ok, true, r.error);
+  const terms = p.calls.filter(c => c.definition.name === 'searchTracks').map(c => c.variables.searchTerm);
+  assert.equal(terms[0], 'mira'); assert.match(terms[1], /^artist:"mira" year:\d{4}(-\d{4})?$/);
+  assert.equal(new Set(r.result.items.map(i => i.title + i.artist)).size, r.result.items.length);
+  assert(Array.isArray(r.result.playlists));
+});

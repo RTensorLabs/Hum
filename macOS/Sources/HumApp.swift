@@ -211,6 +211,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         case "playOnline":
             if let id = command["id"] as? String {
                 player.pauseIfPlaying()
+                appleMusic.stop(notify: false)
                 online.setVolume(player.snapshot(includeCatalogue: false)["volume"] as? Double ?? 1)
                 online.reportsHistory = command["history"] as? Bool ?? true
                 online.play(id)
@@ -228,7 +229,9 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
             }
-        case "stopOnline": online.stop()
+        case "stopOnline":
+            online.stop()
+            appleMusic.stop(notify: false)
         case "toggleOnline": online.toggle()
         case "play":
             if online.videoID != nil { online.stop() }

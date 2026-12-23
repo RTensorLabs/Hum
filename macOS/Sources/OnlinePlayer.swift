@@ -29,6 +29,8 @@ final class OnlinePlayer {
     /// The song started but is waiting for more audio, with a deadline running.
     private var waitingForAudio = false
     private var error: String?
+    /// The engine's code for a failure, so the page can tell a song nobody can play from a lost connection.
+    private var problem: String?
     /// Where a song picks up again after its stream drops mid-way, and how often it has recovered.
     private var resumeAt: Double?
     private var recoveries = 0
@@ -121,7 +123,7 @@ final class OnlinePlayer {
         return ["videoId": videoID as Any? ?? NSNull(), "position": position,
                 "duration": duration.isFinite ? max(0, duration) : 0,
                 "playing": player.timeControlStatus == .playing, "loading": wantsPlayback && player.timeControlStatus != .playing,
-                "error": error as Any? ?? NSNull()]
+                "error": error as Any? ?? NSNull(), "problem": problem as Any? ?? NSNull()]
     }
 
     func play(_ id: String, from seconds: Double? = nil) {
@@ -243,7 +245,7 @@ final class OnlinePlayer {
                 return
             }
             if let error = result["error"] as? [String: Any], let message = error["message"] as? String {
-                self.fail(message)
+                self.fail(message, problem: error["code"] as? String)
                 return
             }
             guard let stream = Self.stream(result) else {
@@ -415,9 +417,10 @@ final class OnlinePlayer {
         resolve(videoID)
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, problem: String? = nil) {
         clearItem()
         error = message
+        self.problem = problem
         wantsPlayback = false
         didChange?()
     }
