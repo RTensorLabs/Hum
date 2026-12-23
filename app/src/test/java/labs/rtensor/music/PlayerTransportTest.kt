@@ -120,6 +120,46 @@ class PlayerTransportTest {
         assertFalse(p.playWhenReady)
     }
 
+    private fun skipping(p: ExoPlayer, code: String?) = labs.rtensor.music.playback.UnplayableSongs(p).also { songs ->
+        p.addListener(songs)
+        p.addListener(object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                songs.skip(if (code == null) error else java.io.IOException(labs.rtensor.music.data.SourceException(code, "No match")))
+            }
+        })
+    }
+
+    @Test fun theQueuePassesOverASongNobodyCanPlay() {
+        val p = player(); skipping(p, "SPOTIFY_MATCH")
+        p.setMediaItems(listOf(item("blank-one"), item("bad-two"), item("bad-three"), item("four"))); p.prepare(); p.play()
+        runUntil("the fourth song") { p.currentMediaItemIndex == 3 && p.isPlaying }
+        assertNull(p.playerError)
+    }
+
+    @Test fun nextOntoASongNobodyCanPlayGoesOneFurther() {
+        val p = player(); skipping(p, "PLAYER_REJECTED")
+        p.setMediaItems(listOf(item("one"), item("bad-two"), item("three"))); p.prepare(); p.play()
+        runUntil("playback") { p.isPlaying }
+        PlayerTransport.next(p)
+        runUntil("the third song") { p.currentMediaItemIndex == 2 && p.isPlaying }
+    }
+
+    @Test fun aPickedSongAndAConnectionProblemKeepTheirError() {
+        val picked = player(); skipping(picked, "SPOTIFY_MATCH")
+        picked.setMediaItems(listOf(item("bad"), item("two"))); failed(picked)
+        assertEquals("the song the listener picked", 0, picked.currentMediaItemIndex)
+        val offline = player(); skipping(offline, null)
+        offline.setMediaItems(listOf(item("blank-one"), item("bad-two"), item("three"))); offline.prepare(); offline.play()
+        runUntil("an error") { offline.playerError != null }
+        assertEquals("the next song would fail as well", 1, offline.currentMediaItemIndex)
+    }
+
+    @Test fun aRunOfFailuresStops() {
+        val p = player(); skipping(p, "PLAYER_REJECTED")
+        p.setMediaItems(listOf(item("blank-one")) + (1..12).map { item("bad-$it") }); p.prepare(); p.play()
+        runUntil("the queue to give up") { p.playerError != null && p.currentMediaItemIndex == 1 + labs.rtensor.music.playback.UnplayableSongs.MOST_IN_A_ROW }
+    }
+
     @Test fun nextAfterAFailedSongStartsTheNextSong() {
         val p = player(silenceUs = 5_000_000); p.setMediaItems(listOf(item("bad"), item("two"))); failed(p)
         PlayerTransport.next(p)

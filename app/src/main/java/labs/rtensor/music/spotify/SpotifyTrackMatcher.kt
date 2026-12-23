@@ -22,11 +22,12 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
         val cached = runCatching { JSONObject(prefs.getString(item.id, null) ?: return@runCatching null) }.getOrNull()
         if (cached != null && now() - cached.optLong("time") in 0..TTL) {
             val track = runCatching { Track.fromJson(cached.getJSONObject("track")) }.getOrNull()
-            if (track != null && track.source == Source.YOUTUBE && SpotifyRecordingMatch.matches(item, track)) return@withLock track.copy(spotifyId = item.id)
+            if (track != null && track.source == Source.YOUTUBE && SpotifyRecordingMatch.best(item, listOf(track)) != null) return@withLock track.copy(spotifyId = item.id)
         }
         slots.withPermit {
-            val found = search("${item.title} ${item.artist}").asSequence()
-                .filter { it.source == Source.YOUTUBE && SpotifyRecordingMatch.matches(item, it) }.firstOrNull()?.copy(spotifyId = item.id)
+            suspend fun find(query: String) = SpotifyRecordingMatch.best(item, search(query).filter { it.source == Source.YOUTUBE })
+            val full = "${item.title} ${item.artist}".trim(); val plain = SpotifyRecordingMatch.plainQuery(item)
+            val found = (find(full) ?: if (plain == full) null else find(plain))?.copy(spotifyId = item.id)
             if (found != null) {
                 // Cache catalogue matches, never expiring media URLs or account credentials.
                 if (prefs.all.size >= 256 && !prefs.contains(item.id)) {

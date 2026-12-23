@@ -121,6 +121,26 @@ class SpotifyRecommendationsTest {
         assertEquals(listOf("spotify:${onlySpotify.id}", same.id, other.id), merged.map { it.id })
         assertEquals(song.id, merged[1].spotifyId)
     }
+    @Test fun englishSongsMatchAcrossEveryWayTheServicesNameThem() {
+        val cases = org.json.JSONArray(checkNotNull(javaClass.getResource("/recording-match.json")).readText())
+        val wrong = (0 until cases.length()).map(cases::getJSONArray).mapNotNull { c ->
+            val song = SpotifyItem(first.id, "track", c.getString(0), c.getString(1), "", c.getLong(2))
+            val other = youtube.copy(title = c.getString(3), artist = c.getString(4), durationMs = c.getLong(5))
+            val found = when { SpotifyRecordingMatch.matches(song, other) -> "exact"; SpotifyRecordingMatch.near(song, other) -> "near"; else -> "no" }
+            if (found == c.getString(6)) null else "$found instead of $c"
+        }
+        assertEquals("", wrong.joinToString("\n"))
+    }
+    @Test fun anExactRecordingComesBeforeANearOneAndAShorterSearchHelpsWhenNothingIsFound() = runBlocking {
+        val song = first.copy(title = "Afterimage - 2011 Remaster")
+        val near = youtube.copy(id = "yt:BBBBBBBBBBB", title = "Afterimage"); val exact = youtube.copy(title = "Afterimage (Remastered 2011)")
+        assertEquals(exact, SpotifyRecordingMatch.best(song, listOf(near, exact)))
+        assertEquals(near, SpotifyRecordingMatch.best(song, listOf(near)))
+        val queries = mutableListOf<String>()
+        val matcher = SpotifyTrackMatcher(context, { queries += it; if (queries.size == 1) emptyList() else listOf(near) })
+        assertEquals(near.id, matcher.match(song.copy(id = "Z".repeat(22)))?.id)
+        assertEquals(listOf("Afterimage - 2011 Remaster ${song.artist}", "Afterimage ${song.artist.substringBefore(", ")}"), queries)
+    }
     @Test fun aFilmCreditInTheTitleDoesNotHideTheSameRecording() {
         fun same(a: String, b: String, ms: Long = 316_000) = SpotifyRecordingMatch.matches(a, "Sachin-Jigar, Ed Sheeran", 315_000, b, "Sachin-Jigar", ms)
         assertTrue(same("Tu Mil Jaaye (From \"KING\")", "Tu Mil Jaaye"))

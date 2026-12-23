@@ -68,6 +68,7 @@ import labs.rtensor.music.playback.RadioQueue
 import labs.rtensor.music.sources.*
 import labs.rtensor.music.recommendations.RecommendationEngine
 import labs.rtensor.music.spotify.SpotifyRecommendations
+import labs.rtensor.music.spotify.SpotifyCatalogueException
 import labs.rtensor.music.spotify.SpotifyTrackMatcher
 
 object ErrorOrigin { const val PLAYBACK = "playback"; const val SEARCH = "search"; const val COLLECTION = "collection" }
@@ -288,6 +289,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         AudioPipeline.selectProcessing(library.processedAudio)
+        viewModelScope.launch {
+            val before = labs.rtensor.music.playback.UnplayableSongs.last.value
+            labs.rtensor.music.playback.UnplayableSongs.last.collect { song ->
+                if (song != null && song != before) actionMessage("Skipped ${song.title.ifBlank { "a song" }}: it isn’t available to play.")
+            }
+        }
         viewModelScope.launch {
             AudioPipeline.state.collect { audio -> mutable.update { it.copy(audioProcessing = audio, routeLabel = currentRoute(audio)) } }
         }
@@ -584,8 +591,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         refreshFeed(); refreshExplore(); refreshForYou()
     }
     private suspend fun providerRadio(seed: Track, exclude: Collection<String> = emptyList()): List<Track> =
-        if (mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) spotify.radio(seed, exclude)
-        else youtube.radio(spotifyMatches.resolve(seed), exclude)
+        if (mutable.value.recommendationEngine != RecommendationEngine.SPOTIFY) youtube.radio(spotifyMatches.resolve(seed), exclude)
+        else {
+            // Spotify has no mix for songs it does not carry; the music goes on with YouTube's for that song.
+            val songs = try { spotify.radio(seed, exclude) } catch (e: SpotifyCatalogueException) { if (e.code == "NO_RADIO") emptyList() else throw e }
+            songs.ifEmpty { youtube.radio(spotifyMatches.resolve(seed), exclude) }
+        }
     fun beginSpotifySignIn() { spotify.connecting() }
     /** Every way out of Spotify sign-in leaves a result in Settings: connected, or a reason. */
     fun completeSpotifySignIn(success: Boolean, problem: String? = null) {

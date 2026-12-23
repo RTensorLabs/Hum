@@ -36,35 +36,89 @@ internal data class SpotifyItem(val id: String, val kind: String, val title: Str
     }
 }
 
-/** Deliberately conservative: a missed match is preferable to another edition. */
+/**
+ * Deliberately conservative: a missed match is preferable to another edition. [matches] is the same recording as both
+ * services name it. [near] is only asked when nothing matches exactly: the same performance under another label
+ * (a remaster, a single version) or credited to another of its artists.
+ *
+ * The Mac app follows the same rules (macOS/Sources/Providers.js); recording-match.json tests both.
+ */
 internal object SpotifyRecordingMatch {
     private val punctuation = Regex("[^\\p{L}\\p{N}]+")
+    private val accents = Regex("[\\u0300-\\u036f]+")
+    private val apostrophes = Regex("['’‘`´ʼ]")
+    private val letters = mapOf("ø" to "o", "ł" to "l", "đ" to "d", "ß" to "ss", "æ" to "ae", "œ" to "oe", "&" to " and ")
     private val decoration = Regex("(?i)\\b(official|audio|video|lyrics?|visuali[sz]er|hd|hq)\\b")
     /** A film credit, (From "KING") or - From "KING": one service adds it to a song's title where the other leaves it out. */
-    private val film = Regex("(?i)\\s*(?:[(\\[]\\s*from\\s+[\"“”'‘’]([^)\\]]*)[)\\]]|[-–—]\\s*from\\s+[\"“”'‘’](.*)$)")
-    private fun film(s: String) = film.find(s)?.let { text(it.groupValues[1] + it.groupValues[2]) }.orEmpty()
-    private val editions = listOf("live", "remix", "cover", "acoustic", "instrumental", "karaoke", "slowed", "sped", "remaster", "extended", "radio edit")
-    private fun text(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
-        .replace("–", "-").replace("—", "-").replace(punctuation, " ").trim().replace(Regex("\\s+"), " ")
-    private fun title(s: String) = text(s.replace(decoration, " "))
-    private fun version(s: String) = editions.filter { term -> Regex("\\b${Regex.escape(term)}(?:ed)?\\b").containsMatchIn(text(s)) }.toSet()
+    private val film = Regex("(?i)\\s*(?:[(\\[]\\s*from\\s+[\"“”]?([^)\\]\"“”]*)[^)\\]]*[)\\]]|[-–—]\\s*from\\s+[\"“”'‘’]([^\"“”]*).*$)")
+    /** A guest named in the title. The other service may name them with the artists instead, but has to name them. */
+    private val guest = Regex("(?i)\\s*(?:[(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with)\\s+([^)\\]]*)[)\\]]|\\s(?:feat\\.?|ft\\.|featuring)\\s+(.*)$)")
+    private val names = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|and|with|x)\\s+|[,;&]")
+    private val year = Regex("\\b(?:19|20)[0-9]{2}\\b")
+    private val part = Regex("\\s*(?:[(\\[]([^()\\[\\]]*)[)\\]]|\\s[-–—]\\s(.*)$)")
+    private val label = Regex("(?i)\\s*(?:(?:19|20)[0-9]{2}\\s+)?(?:digital(?:ly)?\\s+)?(?:remaster(?:ed)?|radio edit|single|album|original|explicit|mono|stereo|soundtrack|bonus track)" +
+        "(?:\\s+(?:version|edit|mix))?(?:\\s+(?:19|20)[0-9]{2})?\\s*")
+    private val imitation = Regex("\\b(?:tribute|karaoke|covers?|lullaby|lullabies|style|famous|kids|players|orchestra|piano|instrumental)\\b")
+    private val editions = listOf("live", "remix", "cover", "acoustic", "instrumental", "karaoke", "slowed", "sped", "remaster", "extended", "radio edit", "demo", "tribute")
+        .map { it to Regex("\\b${Regex.escape(it)}(?:ed)?\\b") }
+
+    private fun text(s: String): String {
+        var value = Normalizer.normalize(s, Normalizer.Form.NFKD).replace(accents, "").lowercase(Locale.ROOT).replace(accents, "").replace(apostrophes, "")
+        for ((from, to) in letters) value = value.replace(from, to)
+        return value.replace(punctuation, " ").trim()
+    }
+    private fun credit(pattern: Regex, s: String) = pattern.find(s)?.let { it.groupValues[1] + it.groupValues[2] }.orEmpty()
+    private fun version(s: String) = text(s).let { value -> editions.filter { it.second.containsMatchIn(value) }.map { it.first }.toSet() }
+    private fun title(s: String) = text(s.replace(guest, " ").replace(film, " ").replace(decoration, " ")).replace(Regex("\\bremastered\\b"), "remaster")
+    private fun unlabelled(s: String) = s.replace(part) { if (label.matches(it.groupValues[1] + it.groupValues[2])) "" else it.value }
+    private fun artists(s: String) = s.split(names).map { text(it).removeSuffix(" topic").removePrefix("the ").trim() }.filter { it.isNotEmpty() }
+    private fun words(s: String) = s.split(' ').toSet()
+    private fun sameTitle(a: String, b: String): Boolean {
+        if (a.isEmpty() || b.isEmpty()) return false
+        if (a == b) return true
+        val x = words(a); val y = words(b)
+        return x.intersect(y).size * 2.0 / (x.size + y.size) >= .9
+    }
+    private fun guestsNamed(title: String, otherTitle: String, otherArtist: String): Boolean {
+        val other = " ${text("$otherTitle $otherArtist")} "
+        return artists(credit(guest, title)).all { " $it " in other }
+    }
+    /** "Dave Brubeck" and "The Dave Brubeck Quartet", but never a tribute act. */
+    private fun sameAct(a: String, b: String): Boolean {
+        if (a == b) return true
+        val x = words(a); val y = words(b); val small = if (x.size < y.size) x else y; val large = if (x.size < y.size) y else x
+        return small.size >= 2 && large.containsAll(small) && !imitation.containsMatchIn((large - small).joinToString(" "))
+    }
+
+    /** The recording to play for [item]: an exact match, without artists Spotify does not name if there is one, else a near one. */
+    fun best(item: SpotifyItem, candidates: List<Track>): Track? {
+        val exact = candidates.filter { matches(item, it) }
+        val credits = " ${text("${item.title} ${item.artist}")} "
+        return exact.firstOrNull { song -> artists(song.artist).all { " $it " in credits } } ?: exact.firstOrNull() ?: candidates.firstOrNull { near(item, it) }
+    }
     fun matches(item: SpotifyItem, candidate: Track): Boolean = matches(item.title, item.artist, item.durationMs,
         candidate.title, candidate.artist, candidate.durationMs)
     fun matches(aTitle: String, aArtist: String, aDuration: Long, bTitle: String, bArtist: String, bDuration: Long): Boolean {
-        if (aDuration <= 0 || bDuration <= 0 || aArtist.isBlank() || bArtist.isBlank()) return false
-        if (abs(aDuration - bDuration) > (aDuration * .02).toLong().coerceIn(2500, 6000)) return false
+        if (!comparable(aTitle, aArtist, aDuration, bTitle, bArtist, bDuration, (aDuration * .02).toLong().coerceIn(2500, 6000))) return false
         if (version(aTitle) != version(bTitle)) return false
-        if ("remaster" in version(aTitle) && Regex("\\b(?:19|20)[0-9]{2}\\b").findAll(aTitle).map { it.value }.toSet() !=
-            Regex("\\b(?:19|20)[0-9]{2}\\b").findAll(bTitle).map { it.value }.toSet()) return false
-        val aFilm = film(aTitle); val bFilm = film(bTitle)
-        if (aFilm.isNotEmpty() && bFilm.isNotEmpty() && aFilm != bFilm) return false
-        val a = title(aTitle.replace(film, " ")); val b = title(bTitle.replace(film, " "))
-        if (a.isEmpty() || b.isEmpty()) return false
-        val sameTitle = a == b || (a.split(' ').toSet().intersect(b.split(' ').toSet()).size * 2.0 /
-            (a.split(' ').toSet().size + b.split(' ').toSet().size)) >= .9
-        if (!sameTitle) return false
-        val artists = aArtist.split(Regex("(?i)\\s+(?:feat\\.?|ft\\.?|and|with)\\s+|[,;&]")).map(::text)
-        val others = bArtist.split(Regex("(?i)\\s+(?:feat\\.?|ft\\.?|and|with)\\s+|[,;&]")).map { text(it).removeSuffix(" topic").trim() }
-        return artists.firstOrNull()?.takeIf(String::isNotBlank) in others
+        if ("remaster" in version(aTitle) && year.findAll(aTitle).map { it.value }.toSet() != year.findAll(bTitle).map { it.value }.toSet()) return false
+        return sameTitle(title(aTitle), title(bTitle)) && artists(aArtist).firstOrNull() in artists(bArtist)
     }
+    fun near(item: SpotifyItem, candidate: Track): Boolean = near(item.title, item.artist, item.durationMs,
+        candidate.title, candidate.artist, candidate.durationMs)
+    fun near(aTitle: String, aArtist: String, aDuration: Long, bTitle: String, bArtist: String, bDuration: Long): Boolean {
+        if (!comparable(aTitle, aArtist, aDuration, bTitle, bArtist, bDuration, (aDuration * .03).toLong().coerceIn(4000, 8000))) return false
+        val a = unlabelled(aTitle); val b = unlabelled(bTitle)
+        return version(a) == version(b) && sameTitle(title(a), title(b)) &&
+            artists(aArtist).any { x -> artists(bArtist).any { sameAct(x, it) } }
+    }
+    private fun comparable(aTitle: String, aArtist: String, aDuration: Long, bTitle: String, bArtist: String, bDuration: Long, tolerance: Long): Boolean {
+        if (aDuration <= 0 || bDuration <= 0 || aArtist.isBlank() || bArtist.isBlank() || abs(aDuration - bDuration) > tolerance) return false
+        val aFilm = text(credit(film, aTitle)); val bFilm = text(credit(film, bTitle))
+        if (aFilm.isNotEmpty() && bFilm.isNotEmpty() && aFilm != bFilm) return false
+        return guestsNamed(aTitle, bTitle, bArtist) && guestsNamed(bTitle, aTitle, aArtist)
+    }
+    /** A second, shorter search for when the full title and every artist found nothing. */
+    fun plainQuery(item: SpotifyItem): String = unlabelled(item.title).replace(guest, " ").replace(film, " ").trim() + " " +
+        item.artist.substringBefore(", ").trim()
 }

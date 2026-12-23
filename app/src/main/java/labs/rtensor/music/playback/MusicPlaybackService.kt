@@ -197,11 +197,13 @@ class MusicPlaybackService : MediaLibraryService() {
             }
             reportToYouTube(videoId, 0.0)
         }
+        val unplayable = UnplayableSongs(player)
+        player.addListener(unplayable)
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 // Classify here: the controller only receives the top-level cause.
                 AudioPipeline.reportFailure(error)
-                player.currentMediaItem?.localConfiguration?.customCacheKey?.let(::tryNextConnectedSource)
+                if (player.currentMediaItem?.localConfiguration?.customCacheKey?.let(::tryNextConnectedSource) != true) unplayable.skip(error)
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { AudioPipeline.clearReport(); confirmPlaying() }
             override fun onPositionDiscontinuity(oldPosition: androidx.media3.common.Player.PositionInfo, newPosition: androidx.media3.common.Player.PositionInfo, reason: Int) {
