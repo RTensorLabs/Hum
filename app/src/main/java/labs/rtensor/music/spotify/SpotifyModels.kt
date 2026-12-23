@@ -40,6 +40,9 @@ internal data class SpotifyItem(val id: String, val kind: String, val title: Str
 internal object SpotifyRecordingMatch {
     private val punctuation = Regex("[^\\p{L}\\p{N}]+")
     private val decoration = Regex("(?i)\\b(official|audio|video|lyrics?|visuali[sz]er|hd|hq)\\b")
+    /** A film credit, (From "KING") or - From "KING": one service adds it to a song's title where the other leaves it out. */
+    private val film = Regex("(?i)\\s*(?:[(\\[]\\s*from\\s+[\"“”'‘’]([^)\\]]*)[)\\]]|[-–—]\\s*from\\s+[\"“”'‘’](.*)$)")
+    private fun film(s: String) = film.find(s)?.let { text(it.groupValues[1] + it.groupValues[2]) }.orEmpty()
     private val editions = listOf("live", "remix", "cover", "acoustic", "instrumental", "karaoke", "slowed", "sped", "remaster", "extended", "radio edit")
     private fun text(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
         .replace("–", "-").replace("—", "-").replace(punctuation, " ").trim().replace(Regex("\\s+"), " ")
@@ -53,7 +56,9 @@ internal object SpotifyRecordingMatch {
         if (version(aTitle) != version(bTitle)) return false
         if ("remaster" in version(aTitle) && Regex("\\b(?:19|20)[0-9]{2}\\b").findAll(aTitle).map { it.value }.toSet() !=
             Regex("\\b(?:19|20)[0-9]{2}\\b").findAll(bTitle).map { it.value }.toSet()) return false
-        val a = title(aTitle); val b = title(bTitle)
+        val aFilm = film(aTitle); val bFilm = film(bTitle)
+        if (aFilm.isNotEmpty() && bFilm.isNotEmpty() && aFilm != bFilm) return false
+        val a = title(aTitle.replace(film, " ")); val b = title(bTitle.replace(film, " "))
         if (a.isEmpty() || b.isEmpty()) return false
         val sameTitle = a == b || (a.split(' ').toSet().intersect(b.split(' ').toSet()).size * 2.0 /
             (a.split(' ').toSet().size + b.split(' ').toSet().size)) >= .9

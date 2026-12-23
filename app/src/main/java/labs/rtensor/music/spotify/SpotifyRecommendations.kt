@@ -58,12 +58,14 @@ internal class SpotifyRecommendations(context: Context,
         catch (_: Exception) { mutable.update { it.copy(error = SIGN_OUT_UNFINISHED) } }
         finally { api.close() }
     }
-    private suspend fun fetch(operation: String, args: JSONObject = JSONObject()): JSONObject {
+    /** [fresh]: the person asked to refresh, so an answer from before that moment is not reused. */
+    private suspend fun fetch(operation: String, args: JSONObject = JSONObject(), fresh: Boolean = false): JSONObject {
+        val asked = now()
         if (!mutable.value.connected) throw SpotifyCatalogueException("AUTH_REQUIRED")
         val epoch = revision
         val key = "$epoch:$operation:$args"
         return locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
-            synchronized(cache) { cache[key]?.takeIf { now() - it.at in 0..CACHE_MS }?.data }?.let { return@withLock it }
+            synchronized(cache) { cache[key]?.takeIf { now() - it.at in 0..CACHE_MS && (!fresh || it.at > asked) }?.data }?.let { return@withLock it }
             val result = try { api.request(operation, args) }
             catch (e: SpotifyCatalogueException) {
                 if (e.code == "AUTH_REQUIRED" && epoch == revision) {
@@ -75,18 +77,19 @@ internal class SpotifyRecommendations(context: Context,
             }
             ensureActiveEpoch(epoch)
             synchronized(cache) {
-                cache[key] = Cached(now(), result)
+                // A library answer with a part missing is shown but not kept, so the next look asks for that part again.
+                if ((result.optJSONArray("unavailable")?.length() ?: 0) == 0) cache[key] = Cached(now(), result) else cache.remove(key)
                 while (cache.size > 32) cache.remove(cache.keys.first())
             }
             result
         }
     }
     private fun ensureActiveEpoch(epoch: Long) { if (epoch != revision) throw CancellationException("Spotify account changed") }
-    suspend fun home(): HomeFeed {
-        val sections = fetch("home", JSONObject().put("timeZone", TimeZone.getDefault().id)).getJSONArray("sections")
+    suspend fun home(fresh: Boolean = false): HomeFeed {
+        val sections = fetch("home", JSONObject().put("timeZone", TimeZone.getDefault().id), fresh).getJSONArray("sections")
         val picks = sections(sections)
         // The account's own liked songs, playlists and albums lead; they are optional, so Home still loads without them.
-        val own = try { sections(fetch("library").getJSONArray("sections")) }
+        val own = try { sections(fetch("library", fresh = fresh).getJSONArray("sections")) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { emptyList() }
         return HomeFeed(own + picks, false, signedIn = true, personalized = true)
@@ -99,6 +102,12 @@ internal class SpotifyRecommendations(context: Context,
     suspend fun collection(entry: FeedEntry, offset: Int = 0): JSONObject =
         fetch("collection", JSONObject().put("uri", SpotifyItem.from(entry).uri).put("offset", offset))
     fun tracks(page: JSONObject): List<Track> = items(page.getJSONArray("items")).filter { it.kind == "track" }.map { it.track() }
+    /** Songs and playlists for the search page, with an artist's newest songs near the top. */
+    suspend fun search(query: String): SearchResults {
+        val page = fetch("search", JSONObject().put("query", query.take(400)).put("recent", true))
+        return SearchResults(items(page.getJSONArray("items")).filter { it.kind == "track" }.map { it.track() },
+            page.optJSONArray("playlists")?.let { found -> items(found).filter { it.kind == "playlist" }.map { it.entry() } }.orEmpty())
+    }
     suspend fun radio(seed: Track, exclude: Collection<String>): List<Track> {
         if (seed.source == Source.LOCAL) return emptyList()
         val id = seed.spotifyId.takeIf(SpotifyItem.ID::matches) ?: run {
@@ -119,6 +128,16 @@ internal class SpotifyRecommendations(context: Context,
     companion object {
         private const val CACHE_MS = 10 * 60 * 1000L
         internal const val SIGN_OUT_UNFINISHED = "Music couldn't remove Spotify's saved sign-in from this phone. Connect Spotify, then disconnect it again."
+        /** Spotify's order first, each song as YouTube's own recording where both found it (it plays at once), then YouTube's others. */
+        internal fun mergeSearch(spotify: List<Track>, youtube: List<Track>): List<Track> {
+            val rest = youtube.toMutableList()
+            val first = spotify.map { song ->
+                val item = SpotifyItem(song.spotifyId, "track", song.title, song.artist, song.artwork, song.durationMs)
+                val at = rest.indexOfFirst { SpotifyRecordingMatch.matches(item, it) }
+                if (at < 0) song else rest.removeAt(at).copy(spotifyId = song.spotifyId)
+            }
+            return first + rest
+        }
         internal fun cancelledMessage(problem: String?): String {
             val reason = problem?.trim()?.take(240)?.trimEnd('.')?.takeIf { it.isNotBlank() }
             return if (reason == null) "Spotify sign-in was cancelled before it finished. Tap Spotify to try again."

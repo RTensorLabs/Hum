@@ -1,5 +1,7 @@
 package labs.rtensor.music.spotify
 
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import android.app.Application
 import android.content.Context
 import android.content.MutableContextWrapper
@@ -43,6 +45,35 @@ class SpotifySignInTest {
         val view = runtime.showLogin(observer, fresh = true)
         try { assertEquals(SpotifySignInNavigation.loginUrl(), shadowOf(view).lastLoadedUrl) }
         finally { runtime.hideLogin(observer); runtime.close() }
+    }
+    @Test fun theHiddenCatalogueSkipsTrackersFontsAndPicturesButKeepsThePlayersOwnFiles() {
+        for (url in listOf("https://open.spotifycdn.com/cdn/build/web-player/web-player.9e73002f.js", "https://open.spotifycdn.com/cdn/build/web-player/web-player.0627bd94.css",
+            "https://api-partner.spotify.com/pathfinder/v2/query", "https://spclient.wg.spotify.com/inspiredby-mix/v2/seed_to_playlist/spotify:track:x?response-format=json",
+            "https://clienttoken.spotify.com/v1/clienttoken")) assertTrue(url, SpotifyWebRuntime.catalogueNeeds(Uri.parse(url)))
+        for (url in listOf("https://www.googletagmanager.com/gtag/js?id=x", "https://sb.scorecardresearch.com/cs.js", "https://cdn.cookielaw.org/otSDKStub.js",
+            "https://encore.scdn.co/fonts/a.woff2", "https://open.spotifycdn.com/cdn/images/favicon.0f31d2ea.ico", "https://open.spotifycdn.com/fonts/B.WOFF2",
+            "https://notspotify.com/a.js", "https://spotify.com.example.com/a.js")) assertFalse(url, SpotifyWebRuntime.catalogueNeeds(Uri.parse(url)))
+        val runtime = SpotifyWebRuntime.get(context); val tracker = request("https://www.googletagmanager.com/gtag/js?id=x", main = false)
+        val hidden = runtime.view()
+        try { assertEquals(204, shadowOf(hidden).webViewClient.shouldInterceptRequest(hidden, tracker)?.statusCode) } finally { runtime.close() }
+        // Sign-in shows the page to a person and may need its challenge frames, so nothing is left out there.
+        val observer = Observer(); val shown = runtime.showLogin(observer, fresh = true)
+        try { assertNull(shadowOf(shown).webViewClient.shouldInterceptRequest(shown, tracker)) }
+        finally { runtime.hideLogin(observer); runtime.close() }
+    }
+    @Test fun aPageThatCouldNotLoadIsLoadedAgainByTheNextRequest() {
+        val runtime = SpotifyWebRuntime.get(context); val scope = kotlinx.coroutines.MainScope()
+        try {
+            val first = runtime.view()
+            shadowOf(first).webViewClient.onReceivedHttpError(first, request("https://open.spotify.com/"),
+                android.webkit.WebResourceResponse("text/html", "utf-8", 503, "Unavailable", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0))))
+            val asked = scope.launch { runCatching { runtime.call("home", org.json.JSONObject()) } }
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            val second = runtime.view()
+            assertNotSame("the error page must not be asked", first, second)
+            assertEquals(SpotifySignInNavigation.PLAYER, shadowOf(second).lastLoadedUrl)
+            asked.cancel()
+        } finally { scope.cancel(); runtime.close() }
     }
     @Test fun trustedIdentityProvidersAreAllowedOnlyDuringInteractiveLoginAndCannotReceiveTheCatalogueBridge() {
         for (url in listOf("https://accounts.google.com/o/oauth2/auth", "https://accounts.google.co.in/accounts/SetSID", "https://www.google.co.in/accounts/SetSID",

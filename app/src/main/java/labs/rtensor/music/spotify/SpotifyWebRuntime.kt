@@ -30,10 +30,16 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
     private var channel: WebMessagePort? = null
     private var ready = CompletableDeferred<Unit>()
     private var browser: WebView? = null
-    private var loginObserver: SpotifyLoginObserver? = null
+    /** Also read by WebView's network thread, which decides what the hidden page may download. */
+    @Volatile private var loginObserver: SpotifyLoginObserver? = null
     private var document = 0L
     private val pageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pageGuard: Job? = null
+    private var attachWatch: Job? = null
+    /** The document the catalogue script was last put into. */
+    private var attached = -1L
+    /** The page did not load (no connection), or stopped answering: the next request loads it again. */
+    private var broken = false
     private class PageChanged : IOException("Spotify page changed")
     private val script by lazy { context.assets.open("spotify/catalogue.js").bufferedReader().use { it.readText() } }
     val canRequest get() = channel != null
@@ -73,6 +79,9 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
                 if (blocked && request.isForMainFrame) loginObserver?.failed(SpotifySignInProblem.blocked(SpotifySignInNavigation.hostOf(request.url)))
                 return blocked
             }
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (loginObserver != null || request.isForMainFrame || catalogueNeeds(request.url)) null
+                else WebResourceResponse("text/plain", "utf-8", 204, "No Content", mapOf("Access-Control-Allow-Origin" to "*"), java.io.ByteArrayInputStream(ByteArray(0)))
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 if (view !== browser) return
                 document++
@@ -80,6 +89,17 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
                 loginObserver?.pageChanged(url.orEmpty(), false)
                 pageGuard?.cancel()
                 val generation = document
+                attachWatch?.cancel()
+                // The catalogue needs the page's scripts, not everything it goes on to load: waiting for the
+                // whole page took longer than a request may on a slow connection.
+                if (loginObserver == null && playerOrigin(url)) attachWatch = pageScope.launch {
+                    while (generation == document && attached != generation) {
+                        delay(250)
+                        view.evaluateJavascript("location.origin === 'https://open.spotify.com' && document.readyState !== 'loading'") { parsed ->
+                            if (parsed == "true" && generation == document) attach(view, generation) {}
+                        }
+                    }
+                }
                 pageGuard = pageScope.launch {
                     delay(25_000)
                     if (generation == document && loginObserver != null) {
@@ -97,36 +117,18 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
                     if (SpotifySignInNavigation.refusedByGoogle(url)) loginObserver?.failed(SpotifySignInProblem.GOOGLE_REFUSED)
                     return
                 }
-                val expected = document
-                view.evaluateJavascript(script) {
-                    if (expected != document || !playerOrigin(view.url)) return@evaluateJavascript
-                    channel?.close()
-                    val ports = view.createWebMessageChannel()
-                    channel = ports[0]
-                    ports[0].setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
-                        override fun onMessage(port: WebMessagePort?, message: WebMessage?) {
-                            if (port !== channel) return
-                            val raw = message?.data ?: return
-                            if (raw.length > 524288) { invalidate("Spotify returned too much catalogue data."); return }
-                            val result = runCatching { JSONObject(raw) }.getOrNull() ?: return
-                            val promise = waiting.remove(result.optString("id")) ?: return
-                            if (result.optBoolean("ok")) promise.complete(result.optJSONObject("result") ?: JSONObject())
-                            else promise.completeExceptionally(SpotifyCatalogueException(result.optString("error")))
-                        }
-                    })
-                    view.postWebMessage(WebMessage("rtensor-spotify-catalogue", arrayOf(ports[1])), Uri.parse(PLAYER))
-                    ready.complete(Unit)
-                    loginObserver?.pageChanged(url.orEmpty(), true)
-                }
+                if (broken) return
+                attach(view, document) { loginObserver?.pageChanged(url.orEmpty(), true) }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (view !== browser) return
-                if (request.isForMainFrame) { pageGuard?.cancel(); loginObserver?.failed(SpotifySignInProblem.PAGE_FAILED) }
+                if (request.isForMainFrame) { pageGuard?.cancel(); pageBroke(); loginObserver?.failed(SpotifySignInProblem.PAGE_FAILED) }
             }
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                 if (view !== browser) return
                 if (!request.isForMainFrame) return
                 pageGuard?.cancel()
+                pageBroke()
                 val url = request.url.toString()
                 val google = SpotifySignInNavigation.refusedByGoogle(url) ||
                     (errorResponse.statusCode == 403 && SpotifySignInNavigation.googleAccounts(url))
@@ -136,6 +138,7 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
                 handler.cancel()
                 if (view !== browser) return
                 pageGuard?.cancel()
+                pageBroke()
                 loginObserver?.failed(SpotifySignInProblem.INSECURE)
             }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -161,6 +164,37 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
         loginObserver?.pageChanged(firstPage, false)
         view.loadUrl(firstPage)
         return view
+    }
+    /** Puts the catalogue script into the current document once, and opens its message channel. */
+    private fun attach(view: WebView, expected: Long, done: () -> Unit) {
+        if (attached == expected) { done(); return }
+        view.evaluateJavascript(script) {
+            if (view !== browser || expected != document || !playerOrigin(view.url)) return@evaluateJavascript
+            if (attached == expected) { done(); return@evaluateJavascript }
+            attached = expected
+            channel?.close()
+            val ports = view.createWebMessageChannel()
+            channel = ports[0]
+            ports[0].setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
+                override fun onMessage(port: WebMessagePort?, message: WebMessage?) {
+                    if (port !== channel) return
+                    val raw = message?.data ?: return
+                    if (raw.length > 524288) { invalidate("Spotify returned too much catalogue data."); return }
+                    val result = runCatching { JSONObject(raw) }.getOrNull() ?: return
+                    val promise = waiting.remove(result.optString("id")) ?: return
+                    if (result.optBoolean("ok")) promise.complete(result.optJSONObject("result") ?: JSONObject())
+                    else promise.completeExceptionally(SpotifyCatalogueException(result.optString("error")))
+                }
+            })
+            view.postWebMessage(WebMessage("rtensor-spotify-catalogue", arrayOf(ports[1])), Uri.parse(PLAYER))
+            ready.complete(Unit)
+            done()
+        }
+    }
+    /** Fail what is waiting now; an error page never answers, so the next request loads Spotify again. */
+    private fun pageBroke() {
+        broken = true
+        invalidate("Spotify could not be reached.")
     }
     fun showLogin(observer: SpotifyLoginObserver, fresh: Boolean, window: Context? = null): WebView {
         val existing = browser
@@ -197,6 +231,7 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
     fun openPlayer() = navigate(PLAYER)
     fun openSignIn() = navigate(SpotifySignInNavigation.loginUrl())
     private fun navigate(url: String) {
+        broken = false
         document++
         invalidatePage()
         loginObserver?.pageChanged(url, false)
@@ -205,13 +240,18 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
     fun closeIfIdle() { if (loginObserver == null) close() }
     suspend fun call(operation: String, args: JSONObject): JSONObject = withContext(Dispatchers.Main.immediate) {
         require(operation in setOf("profile", "home", "collection", "search", "radio", "playlists", "library"))
+        if (broken && loginObserver == null) close()
         view()
-        withTimeout(35_000) {
+        // Loading the page and answering are timed apart: on mobile data the first load can take most of a minute.
+        withTimeout(PAGE_MS) {
             while (channel == null) {
                 val pending = ready
                 try { pending.await() }
                 catch (_: PageChanged) { currentCoroutineContext().ensureActive() }
             }
+        }
+        val asked = document
+        try { withTimeout(ANSWER_MS) {
             val id = UUID.randomUUID().toString()
             val result = CompletableDeferred<JSONObject>()
             waiting[id] = result
@@ -220,6 +260,9 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
                     ?: throw IOException("Spotify catalogue is still starting.")
                 result.await().also { if (operation == "profile") checkpoint() }
             } finally { waiting.remove(id) }
+        } } catch (e: TimeoutCancellationException) {
+            if (asked == document) broken = true
+            throw e
         }
     }
     private fun checkpoint() {
@@ -236,7 +279,8 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
         withTimeoutOrNull(5_000) { labs.rtensor.music.auth.SignInWebData.eraseAndWait() }
     }
     fun close() {
-        pageGuard?.cancel()
+        pageGuard?.cancel(); attachWatch?.cancel()
+        broken = false
         invalidate("Spotify catalogue closed.")
         browser?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); it.stopLoading(); it.destroy() }
         browser = null
@@ -262,6 +306,19 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
     }
     companion object {
         private const val PLAYER = SpotifySignInNavigation.PLAYER
+        private const val PAGE_MS = 60_000L
+        private const val ANSWER_MS = 35_000L
+        /** The longest a request may take; the app's side waits a little longer than this. */
+        const val LIMIT_MS = PAGE_MS + ANSWER_MS
+        private val DECORATION = Regex("(?i)\\.(?:woff2?|ttf|otf|png|jpe?g|gif|webp|avif|svg|ico|mp[34]|webm)$")
+        /** The hidden page's own scripts, styles and data. Trackers, ads, fonts and pictures are left out: on a slow
+         * connection they delayed the catalogue past its time limit. Its styles stay; the page does not start without them. */
+        internal fun catalogueNeeds(uri: Uri): Boolean {
+            if (uri.scheme == "data" || uri.scheme == "blob") return true
+            val host = uri.host?.lowercase().orEmpty()
+            val own = listOf("spotify.com", "spotifycdn.com").any { host == it || host.endsWith(".$it") }
+            return own && !DECORATION.containsMatchIn(uri.path.orEmpty())
+        }
         fun playerOrigin(value: String?) = SpotifySignInNavigation.player(value)
         fun navigationAllowed(uri: Uri, identityProviders: Boolean = false) = SpotifySignInNavigation.allowed(uri, identityProviders)
         private var instance: SpotifyWebRuntime? = null

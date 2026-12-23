@@ -98,6 +98,40 @@ class SpotifyRecommendationsTest {
         assertTrue(backend.radio(youtube.copy(source = Source.LOCAL), emptyList()).isEmpty())
         now += 11 * 60 * 1000L; backend.home(); assertEquals(2, api.calls.count { it == "home" })
     }
+    @Test fun pullingToRefreshAsksSpotifyAgainAndAnIncompleteLibraryIsNotKept() = runBlocking {
+        var now = 1000L; var missing = true
+        val api = Api { op, _ -> when (op) {
+            "profile" -> JSONObject().put("name", "Listener")
+            "home" -> home()
+            else -> JSONObject().put("sections", JSONArray()).put("unavailable", JSONArray().apply { if (missing) put("Your playlists") })
+        } }
+        val backend = SpotifyRecommendations(context, api, { now }); backend.verify()
+        backend.home(); backend.home()
+        assertEquals(1, api.calls.count { it == "home" }); assertEquals("a missing part is asked for again", 2, api.calls.count { it == "library" })
+        missing = false; backend.home(); backend.home(); assertEquals(3, api.calls.count { it == "library" })
+        now += 1000; backend.home(fresh = true)
+        assertEquals(2, api.calls.count { it == "home" }); assertEquals(4, api.calls.count { it == "library" })
+    }
+    @Test fun searchKeepsSpotifysOrderAndUsesYouTubesRecordingWhereBothHaveTheSong() {
+        val song = SpotifyItem("d".repeat(22), "track", "Afterimage", "Mira", "", 180_000)
+        val onlySpotify = SpotifyItem("e".repeat(22), "track", "Brand new", "Mira", "", 200_000)
+        val same = Track("yt:aaaaaaaaaaa", "Afterimage", "Mira", "https://www.youtube.com/watch?v=aaaaaaaaaaa", "", 180_500)
+        val other = Track("yt:bbbbbbbbbbb", "Something else", "Someone", "https://www.youtube.com/watch?v=bbbbbbbbbbb", "", 100_000)
+        val merged = SpotifyRecommendations.mergeSearch(listOf(onlySpotify.track(), song.track()), listOf(other, same))
+        assertEquals(listOf("spotify:${onlySpotify.id}", same.id, other.id), merged.map { it.id })
+        assertEquals(song.id, merged[1].spotifyId)
+    }
+    @Test fun aFilmCreditInTheTitleDoesNotHideTheSameRecording() {
+        fun same(a: String, b: String, ms: Long = 316_000) = SpotifyRecordingMatch.matches(a, "Sachin-Jigar, Ed Sheeran", 315_000, b, "Sachin-Jigar", ms)
+        assertTrue(same("Tu Mil Jaaye (From \"KING\")", "Tu Mil Jaaye"))
+        assertTrue(same("Tujhko - From “Cocktail 2”", "Tujhko (From \"Cocktail 2\")"))
+        assertTrue(same("Chann (Ranjha Jogiya [From \"Udta Teer\"])", "Chann (Ranjha Jogiya)"))
+        assertFalse("another version", same("Tu Mil Jaaye (From \"KING\")", "Tu Mil Jaaye (Arabic Version) (From \"KING\")"))
+        assertFalse("another film", same("Title Song (From \"One\")", "Title Song (From \"Two\")"))
+        assertFalse("a remix", same("Tu Mil Jaaye (From \"KING\")", "Tu Mil Jaaye (Remix)"))
+        assertFalse("another length", same("Tu Mil Jaaye (From \"KING\")", "Tu Mil Jaaye", 290_000))
+        assertFalse("a featured artist can be another recording", same("Levitating (feat. DaBaby)", "Levitating"))
+    }
     @Test fun concurrentHomeRequestsShareOneProviderCall() = runBlocking {
         val wait = CompletableDeferred<JSONObject>()
         val api = Api { op, _ -> if (op == "profile") JSONObject().put("name", "Listener") else wait.await() }

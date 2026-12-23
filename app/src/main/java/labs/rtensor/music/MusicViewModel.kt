@@ -20,6 +20,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -430,7 +432,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         action(c)
     }
 
-    fun refreshFeed(more: Boolean = false) {
+    /** [fresh]: a person pulled to refresh, so Spotify is asked again rather than answering from the last ten minutes. */
+    fun refreshFeed(more: Boolean = false, fresh: Boolean = false) {
         if (more && (mutable.value.feedBusy || !mutable.value.feedHasMore)) return
         feedJob?.cancel()
         val revision = recommendationRevision
@@ -440,7 +443,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         feedJob = viewModelScope.launch {
             mutable.update { it.copy(feedBusy = true, feedAppending = more, feedError = null) }
             try {
-                val fetch: suspend (Boolean) -> HomeFeed = { next -> if (engine == RecommendationEngine.SPOTIFY) spotify.home() else youtube.home(next, filter) }
+                val fetch: suspend (Boolean) -> HomeFeed = { next -> if (engine == RecommendationEngine.SPOTIFY) spotify.home(fresh) else youtube.home(next, filter) }
                 if (more) {
                     val added = loadMoreHomeFeed(mutable.value) { fetch(true) }
                     if (revision == recommendationRevision && request == feedRevision) mutable.update { it.withMoreHomeFeed(added).copy(feedBusy = false, feedAppending = false) }
@@ -462,7 +465,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 
-    fun refreshExplore() {
+    fun refreshExplore(fresh: Boolean = false) {
         exploreJob?.cancel()
         val revision = recommendationRevision
         val engine = mutable.value.recommendationEngine
@@ -470,7 +473,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             mutable.update { it.copy(exploreBusy = true, exploreError = null) }
             try {
                 if (engine == RecommendationEngine.SPOTIFY) {
-                    val feed = spotify.home()
+                    val feed = spotify.home(fresh)
                     if (revision == recommendationRevision) mutable.update { it.copy(explore = feed.sections, exploreBusy = false) }
                     return@launch
                 }
@@ -774,8 +777,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             mutable.update { it.copy(searching = true, searched = true, error = null, errorDiagnostic = "", results = emptyList(), playlistResults = emptyList()) }
             try {
-                val found = youtube.searchAll(query)
-                mutable.update { it.copy(results = found.tracks, playlistResults = found.playlists, searching = false) }
+                // With Spotify chosen, its songs lead; audio still comes from YouTube. A pasted link is YouTube's alone.
+                val useSpotify = mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY && spotify.state.value.connected &&
+                    !query.contains("://")
+                coroutineScope {
+                    val songs = if (useSpotify) async {
+                        try { spotify.search(query) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    } else null
+                    val found = youtube.searchAll(query)
+                    val early = songs?.let { withTimeoutOrNull(SPOTIFY_SEARCH_WAIT_MS) { it.await() } }
+                    mutable.update { it.copy(results = if (early == null) found.tracks else SpotifyRecommendations.mergeSearch(early.tracks, found.tracks),
+                        playlistResults = early?.playlists.orEmpty() + found.playlists, searching = false) }
+                    // Spotify was still starting: what it adds joins at the end, so nothing moves under a finger.
+                    if (songs != null && early == null) songs.await()?.let { spotifyFound ->
+                        val late = SpotifyRecommendations.mergeSearch(spotifyFound.tracks, found.tracks).filter { song -> found.tracks.none { it.id == song.id } }
+                        mutable.update { it.copy(results = it.results + late, playlistResults = it.playlistResults + spotifyFound.playlists) }
+                    }
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 mutable.update { it.copy(searching = false, error = catalogueErrorMessage(e, CatalogueMessages.SEARCH), errorDiagnostic = (e as? SourceException)?.diagnostic.orEmpty(), errorOrigin = ErrorOrigin.SEARCH) }
@@ -1045,6 +1063,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
+        /** How long search holds YouTube's results for Spotify's to join them in order. */
+        const val SPOTIFY_SEARCH_WAIT_MS = 5_000L
         const val MASTERS_ACCESS_LOST = "Music can no longer read the chosen folder, so its recordings are not used. Choose the folder again."
     }
 

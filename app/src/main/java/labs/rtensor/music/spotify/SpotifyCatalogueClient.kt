@@ -43,7 +43,7 @@ internal class SpotifyCatalogueClient(context: Context) : SpotifyCatalogueAccess
     }
     override suspend fun request(operation: String, args: JSONObject): JSONObject {
         val binder = bind()
-        return withTimeoutOrNull(40_000) {
+        return withTimeoutOrNull(SpotifyWebRuntime.LIMIT_MS + 5_000) {
             suspendCancellableCoroutine<JSONObject> { continuation ->
                 val id = UUID.randomUUID().toString()
                 val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {

@@ -1854,7 +1854,8 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             LookChoice.CLASSIC -> (maxHeight * .31f).coerceIn(150.dp, 250.dp)
             LookChoice.SOFT -> maxWidth - gutter * 2
             LookChoice.ROOM -> minOf(maxWidth - 40.dp, maxHeight * .37f).coerceAtLeast(150.dp)
-            LookChoice.HUM -> minOf(maxWidth - 40.dp, maxHeight * .41f).coerceAtLeast(150.dp)
+            // The audio notes sit under the title when they show; otherwise a tall phone gives that room to the cover.
+            LookChoice.HUM -> minOf(maxWidth - 40.dp, maxHeight * (if (showsAudioComparison(state) || state.developerOptions) .41f else .46f)).coerceAtLeast(150.dp)
         }
         // Hum: "queue" while Up next is open, "" while the big cover shows.
         val panel = if (look.hum && panelChoice == "queue") "queue" else ""
@@ -1896,8 +1897,13 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                         // artist with the codec badge.
                         val badge = if (look.hum) humBadge(state.routeLabel) else audioBadge(state.routeLabel)
                         NowTitle(track, reduced, saved, { onSave(track) }) { shown ->
-                            PosterTitle(shown.title)
-                            ArtistLine(shown.artist, badge)
+                            // Room for two lines is always kept, so the controls stay put from song to song; a
+                            // one-line title sits in the middle of it.
+                            Column(Modifier.heightIn(min = posterTitleHeight() + with(LocalDensity.current) { 20.sp.toDp() } + 4.dp),
+                                verticalArrangement = Arrangement.Center) {
+                                PosterTitle(shown.title)
+                                ArtistLine(shown.artist, badge)
+                            }
                         }
                         // The small level meter: shown only while live levels move it. Its line is always
                         // reserved, so nothing moves when it appears.
@@ -2016,7 +2022,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
         }
         val fontScale = LocalDensity.current.fontScale
         val showsUpNextCard = humShowsUpNextCard(maxHeight, fontScale)
-        if (look.hum) Column(Modifier.fillMaxSize().padding(start = gutter, end = gutter, top = 10.dp)) {
+        if (look.hum) Column(Modifier.fillMaxSize().padding(start = gutter, end = gutter, top = 10.dp, bottom = 12.dp), verticalArrangement = PlayerSpacing) {
             val deck: @Composable (Modifier) -> Unit = { box ->
                 Box(box) {
                     CoverDeck(track, queueIndex, state.queue.getOrNull(queueIndex - 1), state.queue.getOrNull(queueIndex + 1), reduced,
@@ -2055,7 +2061,7 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
             }
             // Everything above the controls. It is measured after them and after the card, so they keep
             // their full height and only the cover gives way.
-            Column(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.weight(1f, fill = panel == "queue").fillMaxWidth()) {
                 // Opening Up next, the cover flies up into the thumbnail spot (and back down on closing)
                 // while the titles cross-fade. Reduced motion swaps them at once.
                 if (reduced) { if (panel != "") compactHeader(Modifier) else bigHeader(Modifier) }
@@ -2070,22 +2076,20 @@ private fun NowScreen(state: MusicState, onToggle: () -> Unit, onPrevious: () ->
                 }
                 // The middle: the queue, or (under the big cover) the route and audio notes.
                 // The new middle fades in once the old title has faded out, so the two never overlap mid-flight.
-                AnimatedContent(panel, Modifier.weight(1f).fillMaxWidth(), label = "now middle", transitionSpec = {
+                AnimatedContent(panel, Modifier.weight(1f, fill = panel == "queue").fillMaxWidth(), label = "now middle", transitionSpec = {
                     if (reduced) (EnterTransition.None togetherWith ExitTransition.None)
                     else (fadeIn(tween(220, 140)) togetherWith fadeOut(tween(80)))
                 }) { panel ->
                     if (panel == "queue") HumQueue(upcoming, queueKeys, queueActions, onSkipTo, close, Modifier.fillMaxSize(), queueTail)
-                    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { tailTop() }
+                    else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { tailTop() }
                 }
             }
-            posterControls()
+            Column { posterControls() }
             // Up next sits under the controls, where the thumb already is.
-            if (panel == "" && showsUpNextCard) {
-                Spacer(Modifier.height(12.dp))
+            if (panel == "" && showsUpNextCard) Column(Modifier.padding(top = 12.dp)) {
                 UpNextCard(upcoming.firstOrNull()?.value ?: state.queue.firstOrNull()?.takeIf { repeatAll && state.queue.size > 1 },
                     upcoming.size, queueNote, verticalSwipe(onUp = open), open)
             }
-            Spacer(Modifier.height(12.dp))
         } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = gutter, end = gutter, top = 10.dp, bottom = 32.dp)) {
             item(key = "player") { playerBlock() }
             queueItems()
@@ -2399,9 +2403,27 @@ internal fun audioBadge(route: String): String? {
     return listOfNotNull(codec, rate).joinToString(" · ").ifBlank { null }
 }
 
+/** Two lines of the player's title at its largest size. */
+@Composable
+private fun posterTitleHeight(): Dp = with(LocalDensity.current) { (38.sp * .95f * 2).toDp() } + 4.dp
+
+/**
+ * Hum's player on a tall phone: the height nothing needs is shared between the title, the controls,
+ * the Up next card and the bottom edge, instead of leaving one hole under the title.
+ */
+private object PlayerSpacing : Arrangement.Vertical {
+    override fun androidx.compose.ui.unit.Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+        val spare = (totalSize - sizes.sum()).coerceAtLeast(0)
+        // Above the controls, above the card (when it shows); what is left stays under the last one.
+        val gaps = if (sizes.size > 2) listOf(0f, .45f, .2f) else listOf(0f, .6f)
+        var y = 0
+        sizes.forEachIndexed { i, size -> y += (spare * (gaps.getOrNull(i) ?: 0f)).toInt(); outPositions[i] = y; y += size }
+    }
+}
+
 /**
  * The Listening room's player title: the condensed face in capitals, two lines at most, stepping
- * down in size until it fits. Its height is always two lines, so the controls never move.
+ * down in size until it fits.
  */
 @Composable
 private fun PosterTitle(text: String) {
@@ -2409,8 +2431,7 @@ private fun PosterTitle(text: String) {
     val shown = remember(text) { text.replace('\n', ' ').uppercase(Locale.getDefault()) }
     val density = LocalDensity.current
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val height = with(density) { (38.sp * .95f * 2).toDp() } + 4.dp
-    BoxWithConstraints(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomStart) {
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = posterTitleHeight())) {
         val width = constraints.maxWidth
         val limit = constraints.maxHeight
         // The largest size, in 2sp steps from 38sp down to 20sp, at which the title fits in two lines.

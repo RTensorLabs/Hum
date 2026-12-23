@@ -3,6 +3,7 @@ package labs.rtensor.music
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -85,8 +86,21 @@ class ShortScreenPlayerUiTest {
     fun aTallPhoneKeepsItsFullSizeCover() {
         player()
         assertEverythingFits(891)
-        // 41% of the player's height, as before: nothing shrinks when there is room.
-        assertEquals((891 - 56) * .41f, bounds(compose.onNode(cover)).width.value, 1f)
+        // The cover takes the full width between the margins when the height allows it.
+        assertEquals(411f - 40f, bounds(compose.onNode(cover)).width.value, 1f)
+    }
+
+    /** The shape of a 20:9 phone without a navigation bar, where one hole used to open under the title. */
+    @Test @Config(qualifiers = "w390dp-h853dp-mdpi")
+    fun aLongPhoneSharesItsSpareHeight() {
+        player()
+        assertEverythingFits(853)
+        val artist = bounds(compose.onNodeWithText("Artist 0")); val card = bounds(compose.onNodeWithText("Up next · 3"))
+        val seek = bounds(compose.onNode(hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate).not() and SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)))
+        val under = 853f - card.bottom.value; val middle = (seek.top - artist.bottom).value
+        println("long phone: gap under the title $middle, under the card $under")
+        assertTrue("room under the card: $under", under >= 20f)
+        assertTrue("no hole under the title: $middle", middle <= 72f)
     }
 
     @Test @Config(qualifiers = "w640dp-h360dp-land-mdpi")
