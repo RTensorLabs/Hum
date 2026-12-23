@@ -7,6 +7,8 @@ import MediaPlayer
 final class NowPlaying {
     /// A system command: "toggle", "play", "pause", "next", "previous" or "seek" with a position in seconds.
     var command: ((String, Double?) -> Void)?
+    /// The cover of a song on this Mac, by the name in its hum-cover address.
+    var localCover: ((String) -> Data?)?
     private var artworkSource = ""
     private var artwork: MPMediaItemArtwork?
     private var artworkTask: Task<Void, Never>?
@@ -69,8 +71,8 @@ final class NowPlaying {
         guard !source.isEmpty else { return }
         artworkTask = Task { [weak self] in
             var data: Data?
-            if source.hasPrefix("data:image/"), let comma = source.firstIndex(of: ",") {
-                data = Data(base64Encoded: String(source[source.index(after: comma)...]))
+            if let url = URL(string: source), url.scheme == LocalPlayer.coverScheme {
+                data = self?.localCover?(url.lastPathComponent)
             } else if let url = URL(string: source), url.scheme == "https" {
                 data = try? await URLSession.shared.data(from: url).0
             }

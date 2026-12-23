@@ -11,6 +11,7 @@ settings:
 targets:
   Hum:
     type: application
+    scheme: {} # Shared, so build-ipa.sh can use it on a Mac where the project was never opened.
     platform: iOS
     sources:
       - Sources

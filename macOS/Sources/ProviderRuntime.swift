@@ -43,10 +43,21 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private var youtubeAccount: WKWebView?
     private var youtubeRestore: Task<Void, Never>?
     private var youtubeRestoreAttempted = false
+    /// The saved session could not be read (offline at launch, for example), so Verify tries again.
+    private var youtubeRestoreFailed = false
     private var verifyingYouTube = Set<String>()
+    /// Verifications that have already had the saved sign-in read afresh.
+    private var renewedYouTube = Set<String>()
     private let youtubeRestoreKey = "HumRestoreYouTubeSession"
     private var spotifyReady = false
+    /// The Spotify page is on its way; every load ends in `drainSpotify`.
+    private var spotifyLoading = false
     private var spotifyWaiting: [String: (String, [String: Any])] = [:]
+    private var spotifyWatch: Task<Void, Never>?
+    /// Seconds for Spotify's page to open, and then for it to answer; Providers.js waits a little longer than both.
+    private static let spotifyPageLimit: TimeInterval = 60
+    private static let spotifyAnswerLimit: TimeInterval = 35
+    private var spotifyCalls = Set<String>()
     private let webData = WKWebsiteDataStore.default()
     private var spotifySigningIn = false
     private var keptInHum: URL?
@@ -87,18 +98,27 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
 
     func call(_ provider: String, id: String, method: String, args: [String: Any]) {
         if provider == "spotify" {
-            guard ["profile", "home", "collection", "library", "radio", "search"].contains(method) else { return }
+            guard ["profile", "home", "collection", "library", "playlists", "radio", "search"].contains(method) else {
+                fail(id, "Hum does not support this Spotify request.")
+                return
+            }
             if spotifyReady { spotifyCall(id, method: method, args: args) }
-            else {
+            else if spotifyWindow != nil, !spotifyLoading {
+                fail(id, "Finish Spotify sign-in and verify the connection in Settings.")
+            } else {
                 spotifyWaiting[id] = (method, args)
-                if spotify == nil { openSpotify(show: false) }
+                // A page that failed to load, or stopped at sign-in, is opened again.
+                if !spotifyLoading { openSpotify(show: false) }
             }
         } else {
             guard provider == "youtube",
-                  ["verify-session", "home", "search", "search-songs", "search-playlists", "music-library",
+                  ["verify-session", "home", "search", "search-songs", "search-videos", "search-playlists", "music-library",
                    "resolve", "confirm-playback", "explore", "browse", "collection", "radio", "related",
                    "playlists", "playlist-tracks", "playlist-create", "playlist-rename", "playlist-delete",
-                   "playlist-add", "playlist-remove", "rate-song", "report-playback"].contains(method) else { return }
+                   "playlist-add", "playlist-remove", "rate-song", "report-playback"].contains(method) else {
+                fail(id, "Hum does not support this request.")
+                return
+            }
             if engineReady { youtubeCall(id, method: method, args: args) }
             else {
                 pending[id] = (method, args)
@@ -141,8 +161,19 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
 
     private func spotifyCall(_ id: String, method: String, args: [String: Any]) {
         let input = ["id": id, "operation": method, "args": args] as [String: Any]
-        spotify?.callAsyncJavaScript("return await humSpotifyCatalogue(raw)", arguments: ["raw": Self.json(input)],
-                                     in: nil, in: .page) { [weak self] result in
+        guard let page = spotify else { fail(id, "Spotify could not load the catalogue. Reconnect in Settings."); return }
+        spotifyCalls.insert(id)
+        // Held weakly: after Disconnect the signed-in page has to go, whatever it was still answering.
+        Task { @MainActor [weak self, weak page] in
+            try? await Task.sleep(for: .seconds(Self.spotifyAnswerLimit))
+            guard let self, self.spotifyCalls.remove(id) != nil else { return }
+            // A page that stopped answering is opened again for the next request.
+            if let page, self.spotify === page { self.spotifyReady = false }
+            self.fail(id, "Spotify took too long to respond. Check your connection and retry.")
+        }
+        page.callAsyncJavaScript("return await humSpotifyCatalogue(raw)", arguments: ["raw": Self.json(input)],
+                                     in: nil, in: .page) { [weak self, weak page] result in
+            guard self?.spotifyCalls.remove(id) != nil else { return }
             if case let .success(value) = result, let data = value as? String, let message = Self.decode(data) {
                 if let output = message["result"] as? [String: Any], message["ok"] as? Bool == true {
                     self?.reply?(id, output)
@@ -151,6 +182,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
                                ? "Connect Spotify in Settings to continue." : "Spotify could not return this catalogue. Reconnect or retry.")
                 }
             } else {
+                if let page, self?.spotify === page { self?.spotifyReady = false }
                 self?.fail(id, "Spotify could not load the catalogue. Reconnect in Settings.")
             }
         }
@@ -190,6 +222,13 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             call(provider, id: id, method: "profile", args: [:])
             return
         }
+        if provider == "youtube", youtubeWindow == nil, youtubeRestoreFailed {
+            resetYouTube()
+            youtubeRestoreAttempted = false
+            verifyingYouTube.insert(id)
+            call(provider, id: id, method: "verify-session", args: [:])
+            return
+        }
         // At launch, or while the saved session is still loading, verify through the restored session.
         if provider == "youtube", youtubeWindow == nil, youtubeAccount == nil || youtubeRestore != nil {
             verifyingYouTube.insert(id)
@@ -203,6 +242,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         youtubeRestore?.cancel()
         youtubeRestore = nil
         youtubeRestoreAttempted = true
+        youtubeRestoreFailed = false
         resetYouTube()
         configureYouTube(session)
         verifyingYouTube.insert(id)
@@ -211,21 +251,25 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
 
     private func restoreYouTube() {
         youtubeRestoreAttempted = true
+        youtubeRestoreFailed = false
         let view = youtubeAccount ?? browser()
         youtubeAccount = view
         view.load(URLRequest(url: URL(string: "https://music.youtube.com/")!))
         youtubeRestore = Task { @MainActor [weak self, weak view] in
+            var restored = false
             for _ in 0..<30 {
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled, let self, let view, self.youtubeAccount === view else { return }
                 if let session = await self.captureYouTube(view) {
                     guard !Task.isCancelled else { return }
                     self.configureYouTube(session)
+                    restored = true
                     break
                 }
             }
             guard !Task.isCancelled else { return }
             self?.youtubeRestore = nil
+            self?.youtubeRestoreFailed = !restored
             self?.startEngine()
         }
     }
@@ -260,18 +304,27 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private func configureYouTube(_ session: [String: Any]) {
         youtubeCookie = session["cookie"] as? String
         youtubeSession = Self.json(session)
+        // The page has given what it was opened for. Kept, it would go on using memory and the network unseen.
+        if youtubeWindow == nil {
+            youtubeAccount?.stopLoading()
+            if let youtubeAccount { Platform.stopRunning(youtubeAccount) }
+            youtubeAccount = nil
+        }
     }
 
     func disconnect(_ provider: String) async {
-        let domain = provider == "spotify" ? "spotify.com" : "youtube.com"
         if provider == "spotify" {
             spotify?.stopLoading()
             if let spotify { Platform.stopRunning(spotify) }
+            spotifyWatch?.cancel()
             spotifyReady = false
             spotify = nil
             spotifyWindow?.close()
             spotifyWindow = nil
             drainSpotify("Spotify was disconnected.")
+            let unanswered = spotifyCalls
+            spotifyCalls.removeAll()
+            for id in unanswered { fail(id, "Spotify was disconnected.") }
         } else {
             youtubeAccount?.stopLoading()
             youtubeWindow?.close()
@@ -280,12 +333,20 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             youtubeAccount = nil
             youtubeRestore?.cancel()
             youtubeRestore = nil
+            youtubeRestoreFailed = false
             UserDefaults.standard.removeObject(forKey: youtubeRestoreKey)
             resetYouTube()
         }
         let records = await webData.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
-        let matching = records.filter { $0.displayName == domain || $0.displayName.hasSuffix("." + domain) }
+        let matching = records.filter { Self.signInData($0.displayName, spotify: provider == "spotify") }
         await webData.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: matching)
+    }
+
+    /// Sites whose cookies and storage a sign-in leaves behind. YouTube signs in through Google, so removing
+    /// only YouTube's own data would let the next sign-in continue without a password.
+    private static func signInData(_ site: String, spotify: Bool) -> Bool {
+        let domains = spotify ? ["spotify.com", "apple.com", "facebook.com"] : ["youtube.com"] + googleDomains.map { "google." + $0 }
+        return domains.contains { site == $0 || site.hasSuffix("." + $0) }
     }
 
     private func resetYouTube() {
@@ -342,9 +403,26 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         url.scheme == "https" && url.user == nil && url.password == nil && (url.port == nil || url.port == 443)
     }
 
-    private static func googleAccounts(_ host: String) -> Bool {
-        host.range(of: "^accounts\\.google\\.(com|[a-z]{2}|co\\.[a-z]{2}|com\\.[a-z]{2})$", options: .regularExpression) != nil
+    /// Google's own list of its search domains (www.google.com/supported_domains), without "google.".
+    /// Other country endings of google.* belong to someone else.
+    private static let googleDomains = Set("""
+        ad ae al am as at az ba be bf bg bi bj bs bt by ca cat cd cf cg ch ci cl cm cn co.ao co.bw co.ck co.cr \
+        co.id co.il co.in co.jp co.ke co.kr co.ls co.ma co.mz co.nz co.th co.tz co.ug co.uk co.uz co.ve co.vi \
+        co.za co.zm co.zw com com.af com.ag com.ar com.au com.bd com.bh com.bn com.bo com.br com.bz com.co com.cu \
+        com.cy com.do com.ec com.eg com.et com.fj com.gh com.gi com.gt com.hk com.jm com.kh com.kw com.lb com.ly \
+        com.mm com.mt com.mx com.my com.na com.ng com.ni com.np com.om com.pa com.pe com.pg com.ph com.pk com.pr \
+        com.py com.qa com.sa com.sb com.sg com.sl com.sv com.tj com.tr com.tw com.ua com.uy com.vc com.vn cv cz \
+        de dj dk dm dz ee es fi fm fr ga ge gg gl gm gr gy hn hr ht hu ie im iq is it je jo kg ki kz la li lk lt \
+        lu lv md me mg mk ml mn mu mv mw ne nl no nr nu pl pn ps pt ro rs ru rw sc se sh si sk sm sn so sr st td \
+        tg tl tm tn to tt vu ws
+        """.split(separator: " ").map(String.init))
+
+    private static func googleHost(_ service: String, _ host: String) -> Bool {
+        let prefix = service + ".google."
+        return host.hasPrefix(prefix) && googleDomains.contains(String(host.dropFirst(prefix.count)))
     }
+
+    private static func googleAccounts(_ host: String) -> Bool { googleHost("accounts", host) }
 
     /// Google's pages for a sign-in it will not complete here ("This browser or app may not be secure").
     private static func refusedByGoogle(_ url: URL) -> Bool {
@@ -360,8 +438,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         if !spotify, ["music.youtube.com", "www.youtube.com", "m.youtube.com", "youtube.com", "consent.youtube.com"].contains(host) { return true }
         let google = ["accounts.google.com", "consent.google.com", "myaccount.google.com", "gds.google.com", "accounts.youtube.com"]
         if google.contains(host) || googleAccounts(host) { return true }
-        if host.range(of: "^www\\.google\\.(com|[a-z]{2}|co\\.[a-z]{2}|com\\.[a-z]{2})$", options: .regularExpression) != nil,
-           url.path.hasPrefix("/accounts/") { return true }
+        if googleHost("www", host), url.path.hasPrefix("/accounts/") { return true }
         return spotify && ["appleid.apple.com", "account.apple.com", "idmsa.apple.com", "www.facebook.com", "m.facebook.com",
                            "web.facebook.com", "mbasic.facebook.com", "facebook.com"].contains(host)
     }
@@ -391,13 +468,22 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     }
 
     private func openSpotify(show: Bool) {
-        if spotify == nil {
-            spotify = browser(spotify: true)
-            if !show { spotify?.load(URLRequest(url: URL(string: "https://open.spotify.com/")!)) }
-        }
-        if show, let spotify {
+        if spotify == nil { spotify = browser(spotify: true) }
+        if !show {
+            spotifyLoading = true
+            Task { @MainActor [weak self] in
+                let rules = await Self.catalogueRules()
+                guard let self, let view = self.spotify, self.spotifyWindow == nil else { return }
+                let controller = view.configuration.userContentController
+                controller.removeAllContentRuleLists()
+                if let rules { controller.add(rules) }
+                view.load(URLRequest(url: URL(string: "https://open.spotify.com/")!))
+            }
+        } else if let spotify {
             if let spotifyWindow { spotifyWindow.show(); return }
+            spotify.configuration.userContentController.removeAllContentRuleLists()
             spotifySigningIn = true
+            spotifyLoading = true
             spotifyWindow = SignInWindow(spotify, title: "Sign in to Spotify") { [weak self] in
                 guard let self else { return }
                 self.spotifyWindow = nil
@@ -408,7 +494,51 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         }
     }
 
+    /// The catalogue needs Spotify's own scripts and styles; its trackers, ads, fonts and pictures only delay the first answer.
+    private static func catalogueRules() async -> WKContentRuleList? {
+        let own = ["spotify", "spotifycdn"].map {
+            #"{"trigger":{"url-filter":"^https://([a-z0-9-]+\\.)*\#($0)\\.com[:/]"},"action":{"type":"ignore-previous-rules"}}"#
+        }.joined(separator: ",")
+        let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},\#(own),{"trigger":{"url-filter":".*","resource-type":["image","font","media"]},"action":{"type":"block"}}]"#
+        return try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "hum-spotify-catalogue", encodedContentRuleList: rules)
+    }
+
+    /// Puts the catalogue script in as soon as Spotify's page can run it. Waiting for everything the page goes on
+    /// to load took longer than a request may on a slow connection.
+    private func watchSpotify() {
+        spotifyWatch?.cancel()
+        spotifyWatch = Task { @MainActor [weak self] in
+            let limit = Date.now + Self.spotifyPageLimit
+            while Date.now < limit {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self, let view = self.spotify, !self.spotifyReady else { return }
+                let ready = try? await view.evaluateJavaScript("location.origin === 'https://open.spotify.com' && document.readyState !== 'loading'") as? Bool
+                guard !Task.isCancelled else { return }
+                if ready == true { self.attachSpotify(view); return }
+            }
+            guard let self, !self.spotifyReady, self.spotifyWindow == nil else { return }
+            self.spotify?.stopLoading()
+            self.drainSpotify("Spotify took too long to open. Check your connection and retry.")
+        }
+    }
+
+    private func attachSpotify(_ webView: WKWebView) {
+        guard let asset = Bundle.main.url(forResource: "catalogue", withExtension: "js", subdirectory: "spotify"),
+              let script = try? String(contentsOf: asset, encoding: .utf8) else {
+            drainSpotify("Spotify’s catalogue is missing. Rebuild Hum to restore it.")
+            return
+        }
+        webView.evaluateJavaScript("if (typeof window.humSpotifyCatalogue !== 'function') { window.humSpotifyCatalogue = "
+            + script + "\n } void 0;") { [weak self, weak webView] _, error in
+            guard let self, let webView, webView === self.spotify, webView.url?.host == "open.spotify.com" else { return }
+            self.spotifyReady = error == nil
+            self.drainSpotify(error == nil ? nil : "Spotify did not expose its catalogue.")
+            if error == nil { self.finishSpotifySignIn() }
+        }
+    }
+
     private func drainSpotify(_ error: String? = nil) {
+        spotifyLoading = false
         let calls = spotifyWaiting
         spotifyWaiting.removeAll()
         for (id, call) in calls {
@@ -460,32 +590,30 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        if webView === spotify { spotifyReady = false }
+        if webView === spotify {
+            spotifyReady = false
+            spotifyLoading = true
+            watchSpotify()
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if webView === youtubeAccount { finishYouTubeSignIn(webView) }
-        guard webView === spotify else { return }
-        guard webView.url?.host == "open.spotify.com",
-              let asset = Bundle.main.url(forResource: "catalogue", withExtension: "js", subdirectory: "spotify"),
-              let script = try? String(contentsOf: asset, encoding: .utf8) else {
-            drainSpotify("Finish Spotify sign-in and verify the connection in Settings.")
-            return
-        }
-        webView.evaluateJavaScript("if (typeof window.humSpotifyCatalogue !== 'function') { window.humSpotifyCatalogue = "
-            + script + "\n } void 0;") { [weak self, weak webView] _, error in
-            guard let self, let webView, webView === self.spotify, webView.url?.host == "open.spotify.com" else { return }
-            self.spotifyReady = error == nil
-            self.drainSpotify(error == nil ? nil : "Spotify did not expose its catalogue.")
-            if error == nil { self.finishSpotifySignIn() }
-        }
+        guard webView === spotify, !spotifyReady else { return }
+        if webView.url?.host == "open.spotify.com" { attachSpotify(webView) }
+        else { drainSpotify("Finish Spotify sign-in and verify the connection in Settings.") }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         // 102: Hum itself stopped this load (see decidePolicyFor), usually to load it another way.
-        if webView === spotify, ![NSURLErrorCancelled, 102].contains((error as NSError).code) {
+        if webView === spotify, !spotifyReady, ![NSURLErrorCancelled, 102].contains((error as NSError).code) {
+            spotifyWatch?.cancel()
             drainSpotify("Could not open Spotify. Check your connection and retry.")
         }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        self.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -518,8 +646,19 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         case "result" where args.count == 2:
             guard activeYouTubeCalls.remove(id) != nil else { return }
             if let result = Self.decode(args[1]) {
-                if verifyingYouTube.remove(id) != nil, result["name"] is String {
-                    UserDefaults.standard.set(true, forKey: youtubeRestoreKey)
+                if verifyingYouTube.remove(id) != nil {
+                    if result["name"] is String {
+                        UserDefaults.standard.set(true, forKey: youtubeRestoreKey)
+                    } else if (result["error"] as? [String: Any])?["code"] as? String == "AUTH_REQUIRED", youtubeCookie != nil,
+                              UserDefaults.standard.bool(forKey: youtubeRestoreKey), renewedYouTube.insert(id).inserted {
+                        // YouTube renews its cookies while Hum runs, so the session read at launch can go stale: read it again, once.
+                        resetYouTube()
+                        youtubeRestoreAttempted = false
+                        verifyingYouTube.insert(id)
+                        call("youtube", id: id, method: "verify-session", args: [:])
+                        return
+                    }
+                    renewedYouTube.remove(id)
                 }
                 finish(id, result)
             } else { fail(id, "YouTube Music returned an unreadable response.") }

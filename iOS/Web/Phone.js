@@ -75,11 +75,9 @@ function playlistsPage() {
   const entry = accountPlaylists.get(source);
   const rows = entry?.items?.length ? providerRows(source, entry.items)
     : entry?.loading ? blank("Loading playlists…")
-    : entry?.error ? blank(entry.error) + signInButton() : blank("Your playlists will appear here.");
+    : entry?.error ? blank(entry.error) + `<div class="btns">${button("reloadPlaylists", "Try Again", "refresh")}${button("openAccounts", "Open Accounts", "person")}</div>` : blank("Your playlists will appear here.");
   return (source === "youtube" && !entry?.error ? `<div class="btns">${button("newYouTubePlaylist", "New Playlist", "plus")}</div>` : "") + rows;
 }
-
-const signInButton = () => `<div class="btns">${button("openAccounts", "Open Accounts", "person", "", true)}</div>`;
 
 const macPage = page;
 page = function () {
@@ -126,6 +124,8 @@ renderPage = function () {
   if (chosen) chosen.parentElement.scrollLeft = chosen.offsetLeft - (chosen.parentElement.clientWidth - chosen.offsetWidth) / 2;
 };
 
+longLists.rowHeight = 60; // As .long-list in Phone.css.
+
 /* ---------- tab bar ---------- */
 $("navs").innerHTML = tabItems.map(([id, label, icon]) =>
   `<button class="tab" data-do="tab" data-id="${id}">${I[icon]}<span>${label}</span></button>`).join("");
@@ -139,7 +139,7 @@ sidebar = function () {
   }
   // The shared playlist loader calls this when an account's playlists arrive.
   const items = accountPlaylists.get(onlineSource());
-  const now = items && !items.loading ? items.items : null;
+  const now = items && (!items.loading || items.items.length) ? items.items : null; // A long list arrives in parts.
   if (view === "playlists" && now && now !== drawnPlaylists) { drawnPlaylists = now; renderPage(); }
 };
 

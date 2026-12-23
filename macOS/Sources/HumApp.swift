@@ -39,6 +39,11 @@ final class HumApp: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.bridge.send("appleMusicPlayback", self.appleMusic.snapshot())
         }
+        appleMusic.choose = { [weak self] item, candidates in
+            guard let self, self.bridge.ready else { return nil }
+            return try? await self.webView.callAsyncJavaScript("return window.humUI.pickRecording(item, candidates)",
+                arguments: ["item": item, "candidates": candidates], in: nil, contentWorld: .page) as? Int
+        }
         appleMusic.didEnd = { [weak self] id in self?.bridge.send("appleMusicEnded", ["videoId": id]) }
         installMenu()
         createWindow()
@@ -49,6 +54,7 @@ final class HumApp: NSObject, NSApplicationDelegate {
     private func createWindow() {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(bridge, name: "hum")
+        configuration.setURLSchemeHandler(CoverScheme(player: bridge.player), forURLScheme: LocalPlayer.coverScheme)
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.underPageBackgroundColor = NSColor(srgbRed: 0.141, green: 0.145, blue: 0.153, alpha: 1)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 780),
@@ -141,6 +147,9 @@ final class HumApp: NSObject, NSApplicationDelegate {
             let theme = command["theme"] as? String
             window.appearance = theme == "light" ? NSAppearance(named: .aqua)
                 : theme == "dark" ? NSAppearance(named: .darkAqua) : nil
+        case "playOnline", "stopOnline":
+            appleMusic.stop(notify: false)
+            return false
         case "volume":
             if let value = command["value"] as? Double, value.isFinite { appleMusic.setVolume(value) }
             return false
@@ -152,11 +161,10 @@ final class HumApp: NSObject, NSApplicationDelegate {
                 bridge.online.stop()
                 appleMusic.setVolume(bridge.player.snapshot(includeCatalogue: false)["volume"] as? Double ?? 1)
                 Task { @MainActor in
-                    await appleMusic.play(videoId: videoId, title: title, artist: artist)
+                    await appleMusic.play(videoId: videoId, title: title, artist: artist,
+                                          durationMs: command["durationMs"] as? Double ?? 0)
                 }
             }
-        case "stopAppleMusic":
-            appleMusic.stop()
         case "toggleAppleMusic":
             appleMusic.toggle()
         case "seekAppleMusic":
@@ -173,22 +181,6 @@ final class HumApp: NSObject, NSApplicationDelegate {
                     "hasLibrary": hasLibrary,
                     "name": name as Any? ?? NSNull()
                 ])
-            }
-        case "searchAppleMusic":
-            if let title = command["title"] as? String,
-               let artist = command["artist"] as? String,
-               let durationMs = command["durationMs"] as? Int {
-                Task { @MainActor in
-                    if let result = await appleMusic.searchMatch(title: title, artist: artist, durationMs: durationMs) {
-                        bridge.send("appleMusicMatch", [
-                            "found": result.found,
-                            "hasLossless": result.hasLossless,
-                            "hasAtmos": result.hasAtmos,
-                            "inLibrary": result.inLibrary,
-                            "hasPreview": result.hasPreview
-                        ])
-                    }
-                }
             }
         default: return false
         }

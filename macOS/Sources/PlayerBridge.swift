@@ -31,6 +31,10 @@ final class PlayerBridge: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         self.player = player
         super.init()
         player.didChange = { [weak self] in self?.publishState() }
+        player.didEnd = { [weak self] id in
+            self?.songEnded?()
+            self?.send("localEnded", ["id": id])
+        }
         online.didChange = { [weak self] in
             guard let self else { return }
             self.send("onlinePlayback", self.online.snapshot())
@@ -51,6 +55,7 @@ final class PlayerBridge: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         providers.signInProblem = { [weak self] name, message in
             self?.send("providerSignInProblem", ["provider": name, "message": message])
         }
+        nowPlaying.localCover = { [weak self] name in self?.player.cover(name) }
         nowPlaying.command = { [weak self] name, position in
             // The page's clock stands still while Hum is out of sight, and Previous depends on it.
             self?.publishPosition()
@@ -129,11 +134,16 @@ final class PlayerBridge: NSObject, WKNavigationDelegate, WKScriptMessageHandler
             }
         case "copyText":
             if let text = command["text"] as? String, text.count <= 512 { Platform.copy(text) }
+        case "clearAudioCache": online.clearCache()
         case "stopOnline": online.stop()
         case "toggleOnline": online.toggle()
         case "play":
             if online.videoID != nil { online.stop() }
             if let id = command["id"] as? String { player.play(id, then: command["remaining"] as? [String] ?? []) }
+        case "playMatch":
+            // An online song that is also in the local library: the online queue goes on after it.
+            if online.videoID != nil { online.stop() }
+            if let id = command["id"] as? String { player.playAlone(id) }
         case "playQueued":
             if online.videoID != nil { online.stop() }
             if let index = command["index"] as? Int { player.playQueued(at: index) }
@@ -189,4 +199,23 @@ final class PlayerBridge: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         send("tick", ["position": player.position, "onlinePosition": online.position]
             .merging(morePositions()) { $1 })
     }
+}
+
+/// Serves the covers of imported songs to Hum's own page, so they never travel inside its HTML.
+@MainActor
+final class CoverScheme: NSObject, WKURLSchemeHandler {
+    private weak var player: LocalPlayer?
+    init(player: LocalPlayer) { self.player = player }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let url = task.request.url, let data = player?.cover(url.lastPathComponent) else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        task.didReceive(URLResponse(url: url, mimeType: "image/jpeg", expectedContentLength: data.count, textEncodingName: nil))
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {} // Answered at once, so there is nothing to stop.
 }

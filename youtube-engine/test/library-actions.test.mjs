@@ -103,6 +103,7 @@ test('import sessions do not consume the playlist browser cursor and exhausted r
   assert.equal((await call(api, 'playlist-tracks', {id: 'PLpublic', more: true})).title, 'Page 1 continued');
   assert.equal((await call(api, 'playlist-tracks', {id: 'PLpublic', more: true, importSession: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'})).title, 'Page 2 continued');
   assert.equal((await call(api, 'playlist-tracks', {id: 'PLpublic', more: true})).hasMore, false);
+  assert.equal((await call(api, 'playlist-tracks', {id: 'PLpublic', more: true, page: 1})).title, 'Page 1 continued', 'Retry gives the page that was missed');
   assert.equal(initial, 2);
   await assert.rejects(call(api, 'playlist-tracks', {id: 'PLmissing', more: true}), e => e.code === 'PLAYLIST_CURSOR');
 });

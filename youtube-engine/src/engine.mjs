@@ -21,7 +21,7 @@ const transportFetch = nativeTransport(native, 'musicHttpResult');
 let lastMusicLoggedOut = null;
 let desiredSuggestions = null;
 const MUSIC_ORIGIN = 'https://music.youtube.com';
-const MUSIC_PATHS = /^\/youtubei\/v1\/(browse|next|search|music\/get_search_suggestions|browse\/edit_playlist|playlist\/(create|delete|get_add_to_playlist)|like\/(like|dislike|removelike))$/;
+const MUSIC_PATHS = /^\/youtubei\/v1\/(browse|next|search|music\/get_search_suggestions|music\/get_queue|browse\/edit_playlist|playlist\/(create|delete|get_add_to_playlist)|like\/(like|dislike|removelike))$/;
 /**
  * YouTube Music's own web client talks to music.youtube.com. Sending its requests to
  * www.youtube.com with a www-signed SAPISIDHASH can come back as a signed-out,
@@ -179,8 +179,10 @@ async function tube() {
   return tubePromise;
 }
 
-async function search(api, query) {
-  const url = (() => { try { return new URL(query); } catch { return null; } })();
+/** "re: Stacks" and "Intro: Persona" are songs, although a URL parser accepts them. */
+const isLink = query => /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(String(query));
+async function search(api, query, type = 'song') {
+  const url = isLink(query) ? (() => { try { return new URL(query.trim()); } catch { return null; } })() : null;
   if (url) {
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || !['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be', 'www.youtube-nocookie.com'].includes(url.hostname)) throw failure('LINK', 'Choose a valid YouTube link.');
     const id = url.hostname.endsWith('youtu.be') ? url.pathname.slice(1) : url.searchParams.get('v') || (/^\/(shorts|embed|live)\//.test(url.pathname) ? url.pathname.split('/')[2] : null);
@@ -193,7 +195,7 @@ async function search(api, query) {
     if (list && /^[A-Za-z0-9_-]{10,100}$/.test(list)) return (await api.music.getPlaylist(list)).contents?.map(track).filter(Boolean) || [];
     throw failure('LINK', 'Choose a YouTube video or playlist link.');
   }
-  const result = await api.music.search(query, { type: 'song' });
+  const result = await api.music.search(query, { type });
   return (result.contents || []).flatMap(s => s.contents || [s]).map(track).filter(Boolean);
 }
 /** Playlists matching the query. Optional: when YouTube refuses this search the songs still come back. */
@@ -245,7 +247,7 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, pre
   const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId)
     : preference.aacOnly ? formats.filter(f => f.mime_type?.startsWith('audio/mp4;') && /codecs="?mp4a\./i.test(f.mime_type))
     : formats;
-  if (!compatible.length) throw failure('FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
+  if (!compatible.length) throw failure(requiredFormat ? 'FORMAT_CHANGED' : 'FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
   // A pinned itag (seek / URL refresh) is already the chosen rendition; it is not re-ranked.
   const ranked = requiredFormat ? compatible : rankAudioFormats(compatible, preference);
   if (!ranked.length) {
@@ -273,7 +275,7 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, pre
       // bytes twice and added a CDN round trip before the user could hear anything.
       const contentLength = [format.content_length, target.searchParams.get('clen')].map(Number).find(n => Number.isSafeInteger(n) && n > 0) || 0;
       if (requiredFormat && (contentLength !== requiredFormat.contentLength || format.mime_type?.split(';')[0] !== requiredFormat.mimeType))
-        throw failure('FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio bytes`);
+        throw failure('FORMAT_CHANGED', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio bytes`);
       emitMetadata(id, info);
       const { codec, bitrate, averageBitrate, sampleRate, channels, audioQuality } = describeFormat(format);
       return { url: target.href, contentLength, formatId: Number(format.itag), mimeType: format.mime_type?.split(';')[0] || null, headers,
@@ -313,7 +315,7 @@ async function visionVisitorData(api) {
   body: JSON.stringify({ context: { client: { clientName: c.NAME, clientVersion: c.VERSION, clientScreen: 'WATCH', platform: 'MOBILE', deviceMake: 'Apple',
     deviceModel: c.DEVICE_MODEL, osName: c.OS_NAME, osVersion: c.OS_VERSION, hl: client.hl || 'en', gl: client.gl || 'US', utcOffsetMinutes: 0 } } }) });
   const value = response.ok ? (await response.json().catch(() => null))?.responseContext?.visitorData : null;
-  if (!value) throw failure('PLAYER_REJECTED', 'YouTube did not open the visionOS client.', `VISIONOS: visitor HTTP ${response.status}`);
+  if (!value) throw failure('PROVIDER_ERROR', 'YouTube did not open the visionOS client.', `VISIONOS: visitor HTTP ${response.status}`);
   visionVisitor = { value, at: Date.now() };
   return value;
   })().finally(() => { visionVisitorPromise = undefined; });
@@ -329,11 +331,11 @@ async function embedContext(api, id) {
   if (cached && Date.now() - cached.at < 600_000) return cached;
   const response = await transportFetch(`https://www.youtube.com/embed/${id}?html5=1`, { headers: {
     [guestMarker]: '1', 'X-Music-User-Agent': api.session.context.client.userAgent, 'Referer': EMBED_REFERER, 'Accept-Language': `${api.session.context.client.hl || 'en'};q=0.9` } });
-  if (!response.ok) throw failure('PLAYER_REJECTED', 'YouTube did not open the embedded player.', `WEB_EMBEDDED_PLAYER: embed page HTTP ${response.status}`);
+  if (!response.ok) throw failure('PROVIDER_ERROR', 'YouTube did not open the embedded player.', `WEB_EMBEDDED_PLAYER: embed page HTTP ${response.status}`);
   const html = await response.text();
   const flags = html.match(/"encryptedHostFlags"\s*:\s*"([^"]+)"/)?.[1];
   const visitor = html.match(/"VISITOR_DATA"\s*:\s*"([^"]+)"/)?.[1];
-  if (!flags || !visitor) throw failure('PLAYER_REJECTED', 'YouTube did not open the embedded player.', 'WEB_EMBEDDED_PLAYER: no embed host flags');
+  if (!flags || !visitor) throw failure('PROVIDER_ERROR', 'YouTube did not open the embedded player.', 'WEB_EMBEDDED_PLAYER: no embed host flags');
   const context = { flags, visitor, at: Date.now() };
   embedContexts.set(id, context);
   if (embedContexts.size > 32) embedContexts.delete(embedContexts.keys().next().value);
@@ -448,7 +450,7 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   for (const stage of stages) {
     if (errors.length && hopeless(guestsTried)) break;
     // Attestation only helps when YouTube asked for it (or withheld audio from the plain request).
-    if (!forceProof && stage[0]?.[1] && errors.length && !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'FORMAT_UNAVAILABLE'].includes(e.code))) continue;
+    if (!forceProof && stage[0]?.[1] && errors.length && !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'FORMAT_UNAVAILABLE', 'FORMAT_CHANGED'].includes(e.code))) continue;
     if (stage.some(([client]) => GUEST_CLIENTS.includes(client))) guestsTried = true;
     const found = await tryAll(stage);
     if (found) return found.stream;
@@ -505,7 +507,7 @@ globalThis.musicCall = async (id, method, args) => {
         if (desiredSuggestions?.id !== id) throw new DOMException('Stale suggestions', 'AbortError');
         result = await searchSuggestions(api, args.query); break;
       case 'search': {
-        const asLink = /^https?:/i.test(String(args.query).trim());
+        const asLink = isLink(args.query);
         const [tracks, playlists] = await Promise.all([search(api, args.query), asLink ? [] : searchPlaylists(api, args.query)]);
         result = { tracks, playlists }; break;
       }
@@ -521,6 +523,7 @@ globalThis.musicCall = async (id, method, args) => {
         musicLibraryPage = page;
         result = { sections: sections(page), hasMore: !!page.has_continuation }; break;
       }
+      case 'search-videos': result = { tracks: await search(api, String(args.query), 'video') }; break;
       case 'resolve': {
         const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
         const required = args.requiredFormat || null;

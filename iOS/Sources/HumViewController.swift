@@ -39,6 +39,7 @@ final class HumViewController: UIViewController {
 
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(bridge, name: "hum")
+        configuration.setURLSchemeHandler(CoverScheme(player: player), forURLScheme: LocalPlayer.coverScheme)
         // The page holds the queue, so it has to answer "what plays next" while the phone is locked.
         configuration.preferences.inactiveSchedulingPolicy = .none
         let webView = WKWebView(frame: view.bounds, configuration: configuration)
@@ -80,7 +81,7 @@ final class HumViewController: UIViewController {
                 view.backgroundColor = color
                 webView?.backgroundColor = color
             }
-        case "playOnline", "toggleOnline", "play", "playQueued", "toggle", "next", "previous":
+        case "playOnline", "toggleOnline", "play", "playMatch", "playQueued", "toggle", "next", "previous":
             audio?.activate()
             return false
         default: return false

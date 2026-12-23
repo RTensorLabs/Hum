@@ -242,12 +242,14 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     homePaging = 'repeat'; await rpc('home');
     assert.equal((await rpc('home', { more: true })).error?.code, 'FEED_CONTINUATION');
     homePaging = 'unsupported'; await rpc('home');
-    assert.equal((await rpc('home', { more: true })).error?.code, 'BROWSE_RESPONSE');
-    homePaging = 'paged';
-    assert.equal((await rpc('home', { more: true })).sections[0].title, 'Second batch', 'Retry keeps the failed continuation instead of reloading Home');
+    const ended = await rpc('home', { more: true });
+    assert.deepEqual(ended.sections, []); assert.equal(ended.hasMore, false, 'A next page without content is the end of the feed, not a failure');
+    homePaging = 'paged'; await rpc('home');
+    assert.equal((await rpc('home', { more: true })).sections[0].title, 'Second batch');
     homePaging = 'off'; await rpc('home');
 
     assert(calls.some(c => c.path.endsWith('/player') && c.host === 'www.youtube.com'), 'Playback requests keep their current origin');
+    assert((await rpc('search', { query: 're: Stacks Bon Iver' })).tracks.length > 0, 'A colon does not make a song title a link');
     rejectSearch = true; assert.equal((await rpc('search', { query: 'blocked' })).error?.code, 'HTTP_403'); rejectSearch = false;
     playerMode = 'rejected'; proofFailure = true;
     const rejected = await rpc('resolve', { videoId: 'jNQXAC9IVRw' });
@@ -270,8 +272,8 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     const guestStart = calls.length, guestProofs = proofCalls.length;
     const proofFree = await rpc('resolve', { videoId: 'zAiIgYOH4Ys', forceProof: true });
     assert(proofFree.url, JSON.stringify(proofFree)); assert(!new URL(proofFree.url).searchParams.has('pot'));
-    // The remembered attested path is retried once; its rejection must not stop playback.
-    assert(proofCalls.length - guestProofs <= 1);
+    // Signed in, each account client may ask for a proof once; the rejections must not stop playback.
+    assert(proofCalls.length - guestProofs <= 2);
     const vision = calls.slice(guestStart).find(c => c.path.endsWith('/player'));
     // NewPipe's profile first: the current visionOS app with its own visitor and native agent.
     const visitorCall = calls.find(c => c.path === '/youtubei/v1/visitor_id');
@@ -284,7 +286,7 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     assert.match(proofFree.headers['User-Agent'], /^com\.google\.visionos\.youtube\//); assert(!proofFree.headers.Origin);
     const nextSong = calls.length;
     assert((await rpc('resolve', { videoId: 'bbbbbbbbbbb' })).url);
-    assert.deepEqual(calls.slice(nextSong).filter(c => c.path.endsWith('/player')).map(c => c.body.context.client.clientName), ['VISIONOS'], 'The working path is remembered');
+    assert.deepEqual(calls.slice(nextSong).filter(c => c.path.endsWith('/player')).map(c => c.body.context.client.clientName), ['WEB_REMIX', 'WEB', 'VISIONOS'], 'Signed in, the account routes are tried before the first guest route');
     // The current app declined: Metrolist's visionOS 0.1 profile on the music player endpoint.
     guestPlayable = 'music';
     const musicStart = calls.length;
@@ -387,7 +389,7 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     const compatible = await rpc('resolve', {videoId:'zAiIgYOH4Ys', requiredFormat:{formatId:140, mimeType:'audio/mp4', contentLength:1024}});
     assert.equal(compatible.formatId, 140); assert.equal(compatible.contentLength, 1024);
     const incompatible = await rpc('resolve', {videoId:'zAiIgYOH4Ys', requiredFormat:{formatId:251, mimeType:'audio/webm', contentLength:4096}});
-    assert.equal(incompatible.error.code, 'FORMAT_UNAVAILABLE'); assert(!incompatible.url);
+    assert.equal(incompatible.error.code, 'FORMAT_CHANGED'); assert(!incompatible.url);
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ passed: ['Explore navigation and ordinary music shelves are visible', 'Category browse parameters remain independent of Home pagination', 'Unsupported continuation responses retain a retryable cursor and a clear error', 'Home continuations stop at the provider end without reloading the first page', 'Repeated Home cursors cannot cause an automatic request loop', 'YouTube Music suggestions and direct song suggestions', 'editable account playlist picker', 'private playlist creation', 'exact duplicate playlist occurrences and continuation', 'account playlist add/remove/rename/delete', 'YouTube Music like/dislike/removal', 'Music-origin authenticated account writes', 'provider-supplied mood filters and unavailable-filter errors', 'bundled engine startup', 'upstream search parser and real artist', 'largest artwork selection', 'current WEB_REMIX bootstrap version', 'no duplicate pre-playback media download', 'signature timestamp on player request', 'actual upstream signature/n extraction in isolated Worker', 'provider feed and duplicate order', 'Explore provider browse', 'related songs for personal Explore rows', 'normal WEB cookie account verification', 'captured session confirms despite homepage302', 'actual Android login capture keeps selected metadata and ignores optional untrusted scripts', 'invalid account still fails confirmation', 'guest browser redirect is actionable', 'SAPISIDHASH authenticated feed', 'music-origin signed feed requests', 'safe HTTP diagnostics', 'real provider rejection preserved', 'SABR-only transport diagnosed', 'forced verification supplies signed media URL for native validation', 'guest music-client proof binding', 'full authenticated DataSyncID proof binding', 'current WEB att/get challenge without old Create discovery', 'forced retry skips unverified web player attempts', 'no OAuth, TV or VR calls; proof-free visionOS/embedded clients stay signed out', 'proof-rejected playback uses the current visionOS app with its own visitor', 'visionOS 0.1 on the music player endpoint as backup', 'embedded player uses embed-page host flags and visitor', 'playback confirmation selects the preferred path', 'worker has no account bridge', 'concurrent resolution is shared', 'missing artist refresh uses YouTube metadata', 'AAC preference for progressive playback', 'signed provider content length fallback', 'CDN rejection advances through all guest paths', 'preference updates only after native playback confirmation', 'exhausted paths fail without repeating player calls', 'wrong recording responses are rejected', 'direct visionOS playback does not wait for player-script download', 'concurrent profiles keep their own visitors and exclusions', 'seek retries retain the original encoded audio format and length', 'guest decipher waits for and receives the shared player instance'], requests: calls.length, liveProvider: false }, null, 2));
   } finally { await browser.close(); await new Promise(r => server.close(r)); }

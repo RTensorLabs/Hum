@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 
 /// Played and prefetched YouTube Music audio, kept on disk like Android's 128 MB playback cache.
-/// A song is written to `<id>.part` and only renamed to `<id>.m4a` once every byte has arrived,
+/// A song is written to a `.part` file and only renamed to `<id>.m4a` once every byte has arrived,
 /// so a cached file is always complete. Least recently played songs are evicted first.
 @MainActor
 final class AudioCache {
@@ -11,7 +11,9 @@ final class AudioCache {
 
     private let directory: URL
     private let session: URLSession
-    private var downloads: [String: Task<Void, Never>] = [:]
+    /// The number tells a download apart from an earlier one of the same song that is still winding down.
+    private var downloads: [String: (number: Int, task: Task<Void, Never>)] = [:]
+    private var downloadCount = 0
     var didStore: ((String, URL) -> Void)?
 
     init() {
@@ -49,9 +51,20 @@ final class AudioCache {
 
     func isDownloading(_ id: String) -> Bool { downloads[id] != nil }
 
+    /// Stops fetching a song nobody is listening to any more.
+    func cancel(_ id: String) { downloads.removeValue(forKey: id)?.task.cancel() }
+
+    /// Clear History also removes the songs themselves; the one playing goes on from its open file.
+    func removeAll() {
+        for id in downloads.keys { cancel(id) }
+        for url in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     func remove(_ id: String) {
         guard Self.valid(id) else { return }
-        downloads.removeValue(forKey: id)?.cancel()
+        cancel(id)
         try? FileManager.default.removeItem(at: file(id))
     }
 
@@ -59,20 +72,23 @@ final class AudioCache {
     func store(_ id: String, from url: URL, userAgent: String?) {
         guard Self.valid(id), downloads[id] == nil, !isCached(id) else { return }
         let target = file(id)
-        let partial = directory.appendingPathComponent(id + ".part")
+        downloadCount += 1
+        let number = downloadCount
+        let partial = directory.appendingPathComponent("\(id).\(number).part")
         let session = session
         let task = Task.detached(priority: .utility) {
             await AudioCache.download(url, userAgent: userAgent, to: partial, session: session)
         }
-        downloads[id] = Task { [weak self] in
+        downloads[id] = (number, Task { [weak self] in
             let complete = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
-            self?.finish(id, complete: complete && !Task.isCancelled, partial: partial, target: target)
-        }
+            self?.finish(id, number: number, complete: complete && !Task.isCancelled, partial: partial, target: target)
+        })
     }
 
-    private func finish(_ id: String, complete: Bool, partial: URL, target: URL) {
-        downloads.removeValue(forKey: id)
-        guard complete else { try? FileManager.default.removeItem(at: partial); return }
+    private func finish(_ id: String, number: Int, complete: Bool, partial: URL, target: URL) {
+        let current = downloads[id]?.number == number
+        if current { downloads.removeValue(forKey: id) }
+        guard complete, current else { try? FileManager.default.removeItem(at: partial); return }
         try? FileManager.default.removeItem(at: target)
         do {
             try FileManager.default.moveItem(at: partial, to: target)

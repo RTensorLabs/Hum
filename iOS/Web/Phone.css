@@ -113,6 +113,9 @@ h1, h2, h3 { font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
 .row { display: flex; align-items: center; min-width: 0; min-height: 60px; }
 .row .main { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 60px; }
 .row .main:active { opacity: .6; }
+/* Hum.js draws only the rows near the screen, so each has to be exactly longLists.rowHeight tall. */
+.long-list { box-sizing: border-box; }
+.long-list .row { box-sizing: border-box; height: 60px; }
 .row .cov { flex: none; width: 48px; height: 48px; border-radius: 9px; }
 .two { flex: 1; min-width: 0; }
 .two b { display: block; font-size: 15px; font-weight: 600; }

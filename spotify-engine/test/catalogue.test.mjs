@@ -18,7 +18,8 @@ function page({anonymous = false, failure = false, origin = 'https://open.spotif
     ]}}}}},
     fetchPlaylistContents: {data: {playlistV2: {content: {totalCount: 3, items: [{itemV2: {data: music(seed)}}, {itemV2: {data: music(next)}}]},
       unrelated: music('d'.repeat(22))}}},
-    getAlbum: {data: {albumUnion: {tracksV2: {totalCount: 1, items: [{track: music(next)}]}}}},
+    getAlbum: {data: {albumUnion: {name: 'An album', coverArt: {sources: [{url: 'https://i.scdn.co/image/album-large', width: 640}]},
+      tracksV2: {totalCount: 1, items: [{track: {...music(next), albumOfTrack: undefined}}]}}}},
     getTrack: {data: {trackUnion: {...music(next), artists: undefined, firstArtist: {items: [{profile: {name: 'Mira'}}]}, otherArtists: {items: [{profile: {name: 'Guest'}}]}}}},
     searchTracks: {data: {searchV2: {tracksV2: {items: [{item: {data: music(seed)}}]}}}},
     // The web player wraps library rows as {_uri, data}; a saved song's data carries no uri of its own.
@@ -194,4 +195,24 @@ test('queries are still found when the player loads more files than are inspecte
 test('the main bundle is read even though it is larger than 5 MB', async () => {
   const p = page({bundlePadding: 6000000});
   assert.equal((await p.request('home')).result.sections[0].title, 'Made for you');
+});
+test('songs in an album carry the album cover, which Spotify sends once for the album', async () => {
+  const result = (await page().request('collection', {uri: `spotify:album:${playlist}`})).result;
+  assert.deepEqual(result.items.map(row => [row.id, row.artwork]), [[next, 'https://i.scdn.co/image/album-large']]);
+});
+test('only the files needed for a query are read, and later queries still find theirs', async () => {
+  const p = page({otherAssets: 30});
+  assert.equal((await p.request('home')).ok, true);
+  const first = p.fetches.length;
+  assert(first < 24, `read ${first} files for one query`);
+  assert.equal((await p.request('search', {query: 'Afterimage'})).ok, true);
+  assert.equal(new Set(p.fetches.map(f => f.url)).size, p.fetches.length, 'no file is read twice');
+});
+test('search puts an artist\'s songs from this year near the top and brings playlists', async () => {
+  const p = page(); const r = await p.request('search', {query: 'mira', recent: true});
+  assert.equal(r.ok, true, r.error);
+  const terms = p.calls.filter(c => c.definition.name === 'searchTracks').map(c => c.variables.searchTerm);
+  assert.equal(terms[0], 'mira'); assert.match(terms[1], /^artist:"mira" year:\d{4}(-\d{4})?$/);
+  assert.equal(new Set(r.result.items.map(i => i.title + i.artist)).size, r.result.items.length);
+  assert(Array.isArray(r.result.playlists));
 });

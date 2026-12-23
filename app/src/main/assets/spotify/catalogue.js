@@ -8,7 +8,8 @@
   const uriPattern = /^spotify:(track|playlist|album):[A-Za-z0-9]{22}$/;
   const operations = new Map();
   let provider;
-  let definitionWork;
+  const scanned = new Set();
+  let definitionWork = Promise.resolve();
   const pause = () => document.querySelectorAll('audio,video').forEach(media => { try { media.pause(); } catch {} });
   document.addEventListener('playing', pause, true);
   pause();
@@ -96,7 +97,7 @@
     }
     return out;
   }
-  async function loadDefinitions() {
+  async function loadDefinitions(wanted) {
     let declared = [];
     try {
       const text = document.getElementById('__CDN_FILE_URLS__')?.textContent || '';
@@ -108,39 +109,43 @@
       .filter(url => /^https:\/\/open\.spotifycdn\.com\/cdn\/build\/web-player\/[^?#]+\.js(?:\?.*)?$/.test(url))
       // The player loads more files than are inspected: its main and search bundles hold the queries, so they go first.
       .map(url => [/\/(?:web-player|xpui-routes-search)\.[^/]*$/.test(url) ? 0 : 1, url]).sort((a, b) => a[0] - b[0])
-      .map(entry => entry[1]).slice(0, 24);
+      .map(entry => entry[1]).filter(url => !scanned.has(url)).slice(0, 24);
     let cursor = 0, total = 0;
-    const abort = new AbortController(), deadline = setTimeout(() => abort.abort(), 12000);
+    const abort = new AbortController(), deadline = setTimeout(() => abort.abort(), 20000);
     try { await Promise.all([0, 1, 2].map(async () => {
-      while (cursor < urls.length && !abort.signal.aborted) {
+      // The first files usually hold the query, so the rest are not read until something needs them.
+      while (cursor < urls.length && !abort.signal.aborted && !operations.has(wanted)) {
         const url = urls[cursor++];
         let text;
         try {
           const response = await fetch(url, {credentials: 'omit', signal: abort.signal});
-          if (!response.ok || Number(response.headers.get('content-length') || 0) > 16000000) continue;
-          text = await response.text();
+          if (!response.ok) continue;
+          text = Number(response.headers.get('content-length') || 0) > 16000000 ? null : await response.text();
         } catch { continue; }
         // Spotify's main bundle alone is over 5 MB; an oversized file is skipped without stopping the others.
-        if (text.length > 16000000) continue;
+        if (text === null || text.length > 16000000) { scanned.add(url); continue; }
         total += text.length;
         if (total > 48000000) break;
         // Current public web bundles declare persisted operations as constructor arguments.
         for (const match of text.matchAll(/\(\s*["']([A-Za-z][A-Za-z0-9_]*)["']\s*,\s*["']query["']\s*,\s*["']([a-f0-9]{64})["']/g)) {
           operations.set(match[1], match[2]);
         }
+        scanned.add(url);
+        if (operations.has(wanted)) abort.abort();
       }
     })); } finally { clearTimeout(deadline); }
-    if (!operations.size) throw Error('PAGE_CHANGED');
   }
-  async function definitions() {
-    if (!definitionWork) definitionWork = loadDefinitions().catch(error => { definitionWork = null; throw error; });
-    return definitionWork;
+  // One search of the bundles at a time; requests that arrive together share what it finds.
+  function definitions(wanted) {
+    const work = definitionWork.then(() => operations.has(wanted) ? undefined : loadDefinitions(wanted));
+    definitionWork = work.catch(() => {});
+    return work;
   }
   async function query(name, variables, lenient = false) {
     await auth();
-    if (!operations.has(name)) await definitions();
+    if (!operations.has(name)) await definitions(name);
     const hash = operations.get(name);
-    if (!hash) { definitionWork = null; throw Error('PAGE_CHANGED'); }
+    if (!hash) throw Error('PAGE_CHANGED');
     const loader = (await platform()).getGraphQLLoader();
     const response = await loader({name, operation: 'query', sha256Hash: hash, value: null}, variables);
     if (response?.errors?.length) {
@@ -159,6 +164,9 @@
     const items = preserveOccurrences && kind !== 'track'
       ? (source?.items || []).flatMap(row => collect(row, ['track']).slice(0, 1)).slice(0, 40)
       : collect(kind === 'track' ? data?.trackUnion : source?.items, ['track']).slice(0, 40);
+    // Spotify lists an album's tracks without a cover of their own: they take the album's.
+    const cover = kind === 'album' ? art(data?.albumUnion) : '';
+    if (cover) for (const entry of items) if (!entry.artwork) entry.artwork = cover;
     if (!items.length && !source) throw Error('CATALOGUE_UNAVAILABLE');
     const consumed = Array.isArray(source?.items) ? source.items.length : 0;
     return {items, title: data?.playlistV2?.name || data?.albumUnion?.name || '', skipped: Math.max(0, consumed - items.length), nextOffset: consumed > 0 && Number(source?.totalCount || 0) > offset + consumed ? offset + consumed : -1};
@@ -246,9 +254,22 @@
     }
     if (operation === 'search') {
       if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 400) throw Error('BAD_REQUEST');
-      const data = await query('searchTracks', {searchTerm: args.query, offset: 0, limit: 10,
-        numberOfTopResults: 5, includeAudiobooks: false, includeArtistHasConcertsField: false, includePreReleases: false});
-      return {items: collect(data, ['track']).slice(0, 10)};
+      const find = async (searchTerm, limit, kind = 'track') => collect(await query(kind === 'track' ? 'searchTracks' : 'searchPlaylists', {searchTerm, offset: 0, limit,
+        numberOfTopResults: 5, includeAudiobooks: false, includeArtistHasConcertsField: false, includePreReleases: false}), [kind]).slice(0, limit);
+      if (args.recent !== true) return {items: await find(args.query, 10)};
+      // Search ranks by popularity, which hides an artist's newest songs. When the words are an artist's
+      // name, their songs from this year (and, in early spring, last year) follow the three best results.
+      const now = new Date(), year = now.getFullYear(), since = now.getMonth() < 3 ? year - 1 : year;
+      const plain = text => text.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const name = plain(args.query);
+      const [best, playlists, fresh] = await Promise.all([find(args.query, 20), find(args.query, 10, 'playlist').catch(() => []),
+        find(`artist:"${args.query.replace(/["\s]+/g, ' ').trim()}" year:${since === year ? year : `${since}-${year}`}`, 10).catch(() => [])]);
+      const recent = name ? fresh.filter(song => song.artist.split(', ').some(artist => plain(artist) === name)) : [];
+      const seen = new Set();
+      return {playlists, items: [...best.slice(0, 3), ...recent, ...best.slice(3)].filter(song => {
+        const key = plain(song.title) + '|' + plain(song.artist.split(', ')[0]);
+        return !seen.has(key) && seen.add(key);
+      }).slice(0, 25)};
     }
     if (operation === 'radio') {
       if (!idPattern.test(args.id || '')) throw Error('BAD_REQUEST');

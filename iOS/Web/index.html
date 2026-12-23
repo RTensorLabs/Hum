@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<!-- Only Hum's own scripts run here, and the page loads nothing but styles, icons and covers. As in macOS/build.sh. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; font-src data:; img-src file: data: https: hum-cover:; base-uri 'none'; form-action 'none'">
 <title>Hum</title>
 <link rel="stylesheet" href="Tokens.css">
 <link rel="stylesheet" href="Phone.css">
@@ -69,10 +71,12 @@
     <button id="nLove"></button><button id="nSrc"></button>
   </div>
 </div>
-<script>globalThis.humDevice = "iPhone";</script>
+<script src="Device.js"></script>
 <script src="Chrome.js"></script>
 <script src="Icons.js"></script>
 <script src="Hum.js"></script>
+<script src="TitleWords.js"></script>
+<script src="SongMatching.js"></script>
 <script src="Providers.js"></script>
 <script src="Phone.js"></script>
 <script src="Start.js"></script>

@@ -27,10 +27,17 @@ final class AppleMusicPlayer {
     var didChange: (() -> Void)?
     var didEnd: ((String) -> Void)?
 
-    var videoID: String? { currentTrack?.videoId }
+    /// Which of these recordings is the song: the page answers with its place in the list, or nothing.
+    var choose: ((_ item: [String: Any], _ candidates: [[String: Any]]) async -> Int?)?
+    /// Raised whenever another song, or none, is wanted; work begun for an earlier one then ends quietly.
+    private var generation = 0
+    private var requestedVideoID: String?
+    private var usesMusicPlayer = false
+
+    var videoID: String? { requestedVideoID }
 
     var position: Double {
-        let seconds = playingPreview ? previewPlayer?.currentTime().seconds ?? 0 : player.playbackTime
+        let seconds = playingPreview ? previewPlayer?.currentTime().seconds ?? 0 : usesMusicPlayer ? player.playbackTime : 0
         return seconds.isFinite ? max(0, seconds) : 0
     }
 
@@ -44,8 +51,7 @@ final class AppleMusicPlayer {
             loading = wantsPlayback && !playing && error == nil
             duration = previewDuration
         } else {
-            let state = player.state
-            playing = state.playbackStatus == .playing
+            playing = usesMusicPlayer && player.state.playbackStatus == .playing
             loading = wantsPlayback && !playing && error == nil
             duration = currentSong?.duration ?? 0
         }
@@ -112,23 +118,13 @@ final class AppleMusicPlayer {
             return
         }
 
-        let bufferListPointer = UnsafeMutablePointer<AudioBufferList>.allocate(capacity: Int(bufferListSize))
-        defer { bufferListPointer.deallocate() }
-
-        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &bufferListSize, bufferListPointer) == noErr else {
-            return
-        }
-
-        var channels: UInt32 = 0
-        let bufferList = bufferListPointer.pointee
-        withUnsafePointer(to: bufferList.mBuffers) { ptr in
-            for i in 0..<Int(bufferList.mNumberBuffers) {
-                let buffer = ptr.advanced(by: i).pointee
-                channels += buffer.mNumberChannels
-            }
-        }
-
-        channelCount = Int(channels)
+        // The list is longer than AudioBufferList itself declares: one buffer follows for every stream of the device.
+        guard bufferListSize >= UInt32(MemoryLayout<AudioBufferList>.size) else { return }
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: Int(bufferListSize), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { memory.deallocate() }
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &bufferListSize, memory) == noErr else { return }
+        let buffers = UnsafeMutableAudioBufferListPointer(memory.assumingMemoryBound(to: AudioBufferList.self))
+        channelCount = buffers.reduce(0) { $0 + Int($1.mNumberChannels) }
         // Spatial audio is active when output has more than 2 channels (e.g., HomePod, AirPods with Atmos)
         isSpatialAudio = channelCount > 2 && currentSong?.audioVariants?.contains(.dolbyAtmos) == true
     }
@@ -168,97 +164,89 @@ final class AppleMusicPlayer {
         }
     }
 
-    func play(videoId: String, title: String, artist: String) async {
-        guard authorized else {
-            self.error = "Authorize Apple Music in Settings."
-            didChange?()
-            return
-        }
-
+    /// Plays the song the page asked for, or reports an error and lets the page play it from YouTube Music.
+    /// Looking a song up takes a while: when another one was chosen meanwhile, this one must not start.
+    func play(videoId: String, title: String, artist: String, durationMs: Double) async {
         stop(notify: false)
+        let mine = generation
+        requestedVideoID = videoId
         wantsPlayback = true
-        playingFromLibrary = false
-        playingPreview = false
+        guard authorized else { fail("Authorize Apple Music in Settings."); return }
         didChange?()
 
         do {
-            var song: Song?
-            var usePreview = false
-
-            // Try local library first (works for non-subscribers with purchased/ripped music)
-            if let librarySong = try await findInLibrary(title: title, artist: artist) {
-                song = librarySong
-                playingFromLibrary = true
-            } else {
-                // Search catalog for everyone (subscribers get full playback, others get preview)
-                let query = "\(title) \(artist)"
-                var request = MusicCatalogSearchRequest(term: query, types: [Song.self])
+            let item: [String: Any] = ["title": title, "artist": artist, "durationMs": durationMs]
+            // The library first: it works for non-subscribers with purchased or ripped music.
+            var song = try await findInLibrary(item, title: title)
+            guard mine == generation else { return }
+            let fromLibrary = song != nil
+            if song == nil {
+                var request = MusicCatalogSearchRequest(term: "\(title) \(artist)", types: [Song.self])
                 request.limit = 10
-                let response = try await request.response()
-                song = findBestMatch(response.songs, title: title, artist: artist)
-                usePreview = !subscribed && song != nil
+                let songs = try await request.response().songs
+                guard mine == generation else { return }
+                song = await pick(item, from: Array(songs))
+                guard mine == generation else { return }
             }
+            guard let song else { fail("Song not found on Apple Music."); return }
 
-            guard let song else {
-                self.error = "Song not found on Apple Music."
-                wantsPlayback = false
-                didChange?()
-                return
-            }
-
+            playingFromLibrary = fromLibrary
             currentTrack = (song.id, videoId)
             currentSong = song
 
-            if usePreview {
-                // Non-subscriber: try to play preview via AVPlayer
-                if let previewURL = song.previewAssets?.first?.hlsURL ?? song.previewAssets?.first?.url {
-                    try await playPreview(url: previewURL)
-                } else {
-                    self.error = "No preview available. Subscribe for full playback."
-                    wantsPlayback = false
-                    didChange?()
+            if !fromLibrary && !subscribed {
+                guard let url = song.previewAssets?.first?.hlsURL ?? song.previewAssets?.first?.url else {
+                    fail("No preview available. Subscribe for full playback.")
+                    return
                 }
+                try await playPreview(url: url, generation: mine)
             } else {
-                // Subscriber or library: use MusicKit player for full quality
+                // Subscriber or library: use MusicKit's player for full quality.
                 player.queue = [song]
+                usesMusicPlayer = true
                 try await player.prepareToPlay()
-                try await player.play()
+                guard mine == generation else { return }
+                if wantsPlayback { try await player.play() }
+                guard mine == generation else { return }
                 updateAudioConfiguration()
                 startStatusMonitor()
                 didChange?()
             }
         } catch {
-            self.error = error.localizedDescription
-            wantsPlayback = false
-            didChange?()
+            guard mine == generation else { return }
+            fail(error.localizedDescription)
         }
     }
 
-    private func playPreview(url: URL) async throws {
+    private func fail(_ message: String) {
+        error = message
+        wantsPlayback = false
+        didChange?()
+    }
+
+    private func playPreview(url: URL, generation mine: Int) async throws {
         playingPreview = true
         let playerItem = AVPlayerItem(url: url)
-        previewPlayer = AVPlayer(playerItem: playerItem)
-        previewPlayer?.volume = previewVolume
+        let preview = AVPlayer(playerItem: playerItem)
+        preview.volume = previewVolume
+        previewPlayer = preview
+        let duration = try await playerItem.asset.load(.duration).seconds
+        guard mine == generation else { return }
+        previewDuration = duration.isFinite ? max(0, duration) : 0
 
-        // Get duration
-        let asset = playerItem.asset
-        let duration = try await asset.load(.duration)
-        previewDuration = CMTimeGetSeconds(duration)
-
-        // Observe when playback ends
         previewObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: playerItem,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, let videoId = self.currentTrack?.videoId else { return }
+                guard let self, mine == self.generation, let videoId = self.videoID else { return }
+                self.stop(notify: false)
                 self.didEnd?(videoId)
-                self.stop(notify: true)
             }
         }
 
-        previewPlayer?.play()
+        if wantsPlayback { preview.play() }
         updateAudioConfiguration()
         startPreviewMonitor()
         didChange?()
@@ -267,87 +255,50 @@ final class AppleMusicPlayer {
     private func startPreviewMonitor() {
         statusTask?.cancel()
         statusTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            var lastPlaying = (self.previewPlayer?.rate ?? 0) > 0
-
+            var wasPlaying: Bool?
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled else { break }
-
-                let nowPlaying = (self.previewPlayer?.rate ?? 0) > 0
-                if nowPlaying != lastPlaying {
-                    lastPlaying = nowPlaying
+                guard !Task.isCancelled, let self, let rate = self.previewPlayer?.rate else { return }
+                if (rate > 0) != wasPlaying {
+                    wasPlaying = rate > 0
                     self.didChange?()
                 }
             }
         }
     }
 
-    private func findInLibrary(title: String, artist: String) async throws -> Song? {
+    private func findInLibrary(_ item: [String: Any], title: String) async throws -> Song? {
         var request = MusicLibraryRequest<Song>()
         request.filter(matching: \.title, contains: title)
         request.limit = 20
-        let response = try await request.response()
-
-        // Find best match from library results
-        return findBestMatch(response.items, title: title, artist: artist)
+        return await pick(item, from: Array(try await request.response().items))
     }
 
-    private func findBestMatch<C: Collection>(_ songs: C, title: String, artist: String) -> Song? where C.Element == Song {
-        let normalizedTitle = normalize(title)
-        let normalizedArtist = normalize(artist)
-
-        for song in songs {
-            let songTitle = normalize(song.title)
-            let songArtist = normalize(song.artistName)
-
-            if songTitle == normalizedTitle && songArtist == normalizedArtist {
-                return song
-            }
+    /// The candidate that is the same recording, by the rules every other song is matched with; nil when none is.
+    private func pick(_ item: [String: Any], from songs: [Song]) async -> Song? {
+        guard !songs.isEmpty, let choose else { return nil }
+        let candidates = songs.map { song -> [String: Any] in
+            ["title": song.title, "artist": song.artistName, "durationMs": (song.duration ?? 0) * 1000]
         }
-
-        for song in songs {
-            let songTitle = normalize(song.title)
-            let songArtist = normalize(song.artistName)
-
-            if songTitle.contains(normalizedTitle) || normalizedTitle.contains(songTitle) {
-                if songArtist.contains(normalizedArtist) || normalizedArtist.contains(songArtist) {
-                    return song
-                }
-            }
-        }
-
-        return songs.first { _ in true }
-    }
-
-    private func normalize(_ string: String) -> String {
-        string.lowercased()
-            .replacingOccurrences(of: " - ", with: " ")
-            .replacingOccurrences(of: "(", with: "")
-            .replacingOccurrences(of: ")", with: "")
-            .replacingOccurrences(of: "[", with: "")
-            .replacingOccurrences(of: "]", with: "")
-            .replacingOccurrences(of: "feat.", with: "")
-            .replacingOccurrences(of: "ft.", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let index = await choose(item, candidates), songs.indices.contains(index) else { return nil }
+        return songs[index]
     }
 
     func stop(notify: Bool = true) {
+        generation += 1
         statusTask?.cancel()
         statusTask = nil
-
-        if playingPreview {
-            previewPlayer?.pause()
-            if let observer = previewObserver {
-                NotificationCenter.default.removeObserver(observer)
-                previewObserver = nil
-            }
-            previewPlayer = nil
-            playingPreview = false
-        } else {
-            player.stop()
-        }
-
+        if let previewObserver { NotificationCenter.default.removeObserver(previewObserver) }
+        previewObserver = nil
+        previewPlayer?.pause()
+        previewPlayer = nil
+        previewDuration = 0
+        playingPreview = false
+        // Reaching for MusicKit's player starts the system's music service, so only when it is in use.
+        if usesMusicPlayer { player.stop() }
+        usesMusicPlayer = false
+        playingFromLibrary = false
+        requestedVideoID = nil
         currentTrack = nil
         currentSong = nil
         error = nil
@@ -376,13 +327,12 @@ final class AppleMusicPlayer {
                 player.pause()
             } else {
                 wantsPlayback = true
-                Task {
-                    do {
-                        try await player.play()
-                    } catch {
-                        self.error = error.localizedDescription
+                let mine = generation
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    do { try await self.player.play() } catch {
+                        if mine == self.generation { self.fail(error.localizedDescription) }
                     }
-                    didChange?()
                 }
             }
             didChange?()
@@ -393,7 +343,7 @@ final class AppleMusicPlayer {
         guard seconds.isFinite else { return }
         if playingPreview {
             previewPlayer?.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 1000))
-        } else {
+        } else if usesMusicPlayer {
             player.playbackTime = max(0, seconds)
         }
     }
@@ -406,97 +356,41 @@ final class AppleMusicPlayer {
 
     private func startStatusMonitor() {
         statusTask?.cancel()
+        let mine = generation
         statusTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            var lastStatus = self.player.state.playbackStatus
-            var lastTrack = self.currentTrack?.id
-            var lastChannels = self.channelCount
+            // The entry's id can differ from the song's own, so the first one seen is this song.
+            var entry: MusicItemID?
+            var lastStatus: MusicKit.MusicPlayer.PlaybackStatus?
+            var lastPosition = 0.0
 
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled, let self, mine == self.generation else { return }
 
-                let state = self.player.state
-                let nowTrack = self.player.queue.currentEntry?.item?.id
+                let status = self.player.state.playbackStatus
+                let now = self.player.queue.currentEntry?.item?.id
+                let halted = status == .paused || status == .stopped
+                let length = self.currentSong?.duration ?? 0
+                let ranOut = halted && self.wantsPlayback && length > 0 && lastPosition >= length - 1.5
+                if entry != nil && now != entry || ranOut {
+                    guard let videoID = self.videoID else { return }
+                    self.stop(notify: false)
+                    self.didEnd?(videoID)
+                    return
+                }
+                entry = entry ?? now
+                lastPosition = self.player.playbackTime
 
-                // Check for audio configuration changes (e.g., headphones connected)
+                // Headphones may have been connected, or the system's own controls used.
+                let channels = self.channelCount
                 self.updateAudioConfiguration()
-                let configChanged = self.channelCount != lastChannels
-                lastChannels = self.channelCount
-
-                if state.playbackStatus != lastStatus || nowTrack != lastTrack || configChanged {
-                    lastStatus = state.playbackStatus
-
-                    if nowTrack != lastTrack {
-                        if let old = self.currentTrack?.videoId {
-                            self.didEnd?(old)
-                        }
-                        lastTrack = nowTrack
-                        if nowTrack == nil {
-                            self.currentTrack = nil
-                        }
-                    }
-
+                if status != lastStatus || self.channelCount != channels {
+                    if halted, lastStatus == .playing { self.wantsPlayback = false }
+                    if status == .playing { self.wantsPlayback = true }
+                    lastStatus = status
                     self.didChange?()
                 }
             }
-        }
-    }
-
-    func searchMatch(title: String, artist: String, durationMs: Int) async -> (found: Bool, hasLossless: Bool, hasAtmos: Bool, inLibrary: Bool, hasPreview: Bool)? {
-        guard authorized else { return nil }
-
-        do {
-            var song: Song?
-            var inLibrary = false
-            var hasPreview = false
-
-            // Check local library first
-            if let librarySong = try await findInLibrary(title: title, artist: artist) {
-                let songDuration = Int((librarySong.duration ?? 0) * 1000)
-                if abs(songDuration - durationMs) < 5000 {
-                    song = librarySong
-                    inLibrary = true
-                }
-            }
-
-            // Always check catalog (for quality info and preview availability)
-            let query = "\(title) \(artist)"
-            var request = MusicCatalogSearchRequest(term: query, types: [Song.self])
-            request.limit = 5
-            let response = try await request.response()
-
-            if let catalogSong = findBestMatch(response.songs, title: title, artist: artist) {
-                let songDuration = Int((catalogSong.duration ?? 0) * 1000)
-                if abs(songDuration - durationMs) < 5000 {
-                    hasPreview = catalogSong.previewAssets?.first?.url != nil ||
-                                 catalogSong.previewAssets?.first?.hlsURL != nil
-
-                    // Prefer catalog if subscriber and it has better quality, or we don't have library match
-                    if subscribed {
-                        let catalogLossless = catalogSong.audioVariants?.contains(.lossless) == true ||
-                                              catalogSong.audioVariants?.contains(.highResolutionLossless) == true
-                        let catalogAtmos = catalogSong.audioVariants?.contains(.dolbyAtmos) == true
-                        if song == nil || catalogLossless || catalogAtmos {
-                            song = catalogSong
-                        }
-                    } else if song == nil {
-                        song = catalogSong
-                    }
-                }
-            }
-
-            guard let song else {
-                return (false, false, false, false, false)
-            }
-
-            let hasLossless = song.audioVariants?.contains(.lossless) == true ||
-                              song.audioVariants?.contains(.highResolutionLossless) == true
-            let hasAtmos = song.audioVariants?.contains(.dolbyAtmos) == true
-
-            return (true, hasLossless, hasAtmos, inLibrary, hasPreview)
-        } catch {
-            return nil
         }
     }
 }
