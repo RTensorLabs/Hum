@@ -7,6 +7,15 @@ Hum (package `labs.rtensor.music`) is a native Android player from RTensorLabs, 
 Hum has one look: Berry accents, the Character typeface, a pinned player, a floating
 navigation pill and top-tab Settings. Android 9+ is the supported baseline.
 
+### Hum on other devices
+
+- **Android:** [releases](https://github.com/RTensorLabs/Hum/releases), the file `Hum.apk`.
+- **Mac:** the newest release named “Hum for macOS”.
+- **iPhone (test version):** [Hum for iPhone](https://github.com/RTensorLabs/Hum/releases/tag/v0.1.0-ios) needs iOS 17
+  or later, a Mac or Windows PC for the first setup, and renewing every 7 days, which is Apple’s rule for free
+  Apple IDs. It has not run on a real iPhone yet. Follow the
+  [step-by-step guide](https://github.com/RTensorLabs/Hum/blob/ios/iOS/INSTALL.md).
+
 ### New in 0.4.0 beta 6
 
 - **Import playlists from a folder.** Import playlist → *Choose a folder of playlists*
