@@ -179,8 +179,10 @@ async function tube() {
   return tubePromise;
 }
 
+/** "re: Stacks" and "Intro: Persona" are songs, although a URL parser accepts them. */
+const isLink = query => /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(String(query));
 async function search(api, query, type = 'song') {
-  const url = (() => { try { return new URL(query); } catch { return null; } })();
+  const url = isLink(query) ? (() => { try { return new URL(query.trim()); } catch { return null; } })() : null;
   if (url) {
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || !['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be', 'www.youtube-nocookie.com'].includes(url.hostname)) throw failure('LINK', 'Choose a valid YouTube link.');
     const id = url.hostname.endsWith('youtu.be') ? url.pathname.slice(1) : url.searchParams.get('v') || (/^\/(shorts|embed|live)\//.test(url.pathname) ? url.pathname.split('/')[2] : null);
@@ -313,7 +315,7 @@ async function visionVisitorData(api) {
   body: JSON.stringify({ context: { client: { clientName: c.NAME, clientVersion: c.VERSION, clientScreen: 'WATCH', platform: 'MOBILE', deviceMake: 'Apple',
     deviceModel: c.DEVICE_MODEL, osName: c.OS_NAME, osVersion: c.OS_VERSION, hl: client.hl || 'en', gl: client.gl || 'US', utcOffsetMinutes: 0 } } }) });
   const value = response.ok ? (await response.json().catch(() => null))?.responseContext?.visitorData : null;
-  if (!value) throw failure('PLAYER_REJECTED', 'YouTube did not open the visionOS client.', `VISIONOS: visitor HTTP ${response.status}`);
+  if (!value) throw failure('PROVIDER_ERROR', 'YouTube did not open the visionOS client.', `VISIONOS: visitor HTTP ${response.status}`);
   visionVisitor = { value, at: Date.now() };
   return value;
   })().finally(() => { visionVisitorPromise = undefined; });
@@ -329,11 +331,11 @@ async function embedContext(api, id) {
   if (cached && Date.now() - cached.at < 600_000) return cached;
   const response = await transportFetch(`https://www.youtube.com/embed/${id}?html5=1`, { headers: {
     [guestMarker]: '1', 'X-Music-User-Agent': api.session.context.client.userAgent, 'Referer': EMBED_REFERER, 'Accept-Language': `${api.session.context.client.hl || 'en'};q=0.9` } });
-  if (!response.ok) throw failure('PLAYER_REJECTED', 'YouTube did not open the embedded player.', `WEB_EMBEDDED_PLAYER: embed page HTTP ${response.status}`);
+  if (!response.ok) throw failure('PROVIDER_ERROR', 'YouTube did not open the embedded player.', `WEB_EMBEDDED_PLAYER: embed page HTTP ${response.status}`);
   const html = await response.text();
   const flags = html.match(/"encryptedHostFlags"\s*:\s*"([^"]+)"/)?.[1];
   const visitor = html.match(/"VISITOR_DATA"\s*:\s*"([^"]+)"/)?.[1];
-  if (!flags || !visitor) throw failure('PLAYER_REJECTED', 'YouTube did not open the embedded player.', 'WEB_EMBEDDED_PLAYER: no embed host flags');
+  if (!flags || !visitor) throw failure('PROVIDER_ERROR', 'YouTube did not open the embedded player.', 'WEB_EMBEDDED_PLAYER: no embed host flags');
   const context = { flags, visitor, at: Date.now() };
   embedContexts.set(id, context);
   if (embedContexts.size > 32) embedContexts.delete(embedContexts.keys().next().value);
@@ -505,7 +507,7 @@ globalThis.musicCall = async (id, method, args) => {
         if (desiredSuggestions?.id !== id) throw new DOMException('Stale suggestions', 'AbortError');
         result = await searchSuggestions(api, args.query); break;
       case 'search': {
-        const asLink = /^https?:/i.test(String(args.query).trim());
+        const asLink = isLink(args.query);
         const [tracks, playlists] = await Promise.all([search(api, args.query), asLink ? [] : searchPlaylists(api, args.query)]);
         result = { tracks, playlists }; break;
       }

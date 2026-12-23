@@ -249,6 +249,7 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     homePaging = 'off'; await rpc('home');
 
     assert(calls.some(c => c.path.endsWith('/player') && c.host === 'www.youtube.com'), 'Playback requests keep their current origin');
+    assert((await rpc('search', { query: 're: Stacks Bon Iver' })).tracks.length > 0, 'A colon does not make a song title a link');
     rejectSearch = true; assert.equal((await rpc('search', { query: 'blocked' })).error?.code, 'HTTP_403'); rejectSearch = false;
     playerMode = 'rejected'; proofFailure = true;
     const rejected = await rpc('resolve', { videoId: 'jNQXAC9IVRw' });

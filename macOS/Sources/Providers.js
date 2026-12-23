@@ -61,7 +61,8 @@ let settings = {source: "local", theme: "dark", palette: "classic", accent: "aut
 // Before palettes, Berry was the default accent. Let those settings follow the palette instead; Black Cherry's own accent is Berry.
 if (!Object.hasOwn(preferences.settings || {}, "palette") && settings.accent === "berry") settings.accent = "auto";
 let appleMusicStatus = {authorized: false, subscribed: false, hasLibrary: false, name: null};
-let appleMusicPlayback = {videoId: null, position: 0, duration: 0, playing: false, loading: false, error: null, quality: ""};
+const appleMusicIdle = Object.freeze({videoId: null, position: 0, duration: 0, playing: false, loading: false, error: null, quality: "", source: ""});
+let appleMusicPlayback = {...appleMusicIdle};
 const accounts = new Map();
 const requests = new Map();
 const feedPages = new Map();
@@ -152,9 +153,19 @@ window.humUI.providerReply = ({id, result}) => {
   else call.resolve(result);
 };
 
-window.humUI.appleMusicPlayback = (snapshot) => {
+window.humUI.appleMusicPlayback = snapshot => {
+  if (!onlineNow?.useAppleMusic || snapshot.videoId !== onlineNow.videoId) return;
+  // A song Apple Music can't play is played from YouTube Music, as every other song is.
+  if (snapshot.error) { playFromYouTube(onlineNow); return; }
   appleMusicPlayback = {...appleMusicPlayback, ...snapshot};
+  if (snapshot.playing) passing.count = 0;
   playerBar();
+};
+
+// Which of these recordings is the song? Asked by the native side, so Apple Music follows the same rules as YouTube.
+window.humUI.pickRecording = (item, candidates) => {
+  const match = matching.closest(item, candidates);
+  return match?.sure ? candidates.indexOf(match.song) : -1;
 };
 
 window.humUI.appleMusicEnded = ({videoId}) => {
@@ -168,13 +179,6 @@ window.humUI.appleMusicEnded = ({videoId}) => {
 window.humUI.appleMusicStatus = (status) => {
   appleMusicStatus = {...appleMusicStatus, ...status};
   if (view === "settings") renderPage();
-};
-
-window.humUI.appleMusicMatch = (match) => {
-  // Store match result for the current item
-  if (onlineNow?.item) {
-    onlineNow.appleMusicMatch = match;
-  }
 };
 
 function option(name, selected, choices) {
@@ -539,6 +543,11 @@ function freshItems(items, now = Date.now()) {
 const personalRows = new Map();
 let mixRotation = 0;
 let historySeeds = null;
+/** Rows made from one account's listening must not stay for the next account, or after the history is cleared. */
+function forgetPersonal() {
+  personalRows.clear();
+  historySeeds = null;
+}
 
 async function listenedSeeds(refresh) {
   if (playEvents.filter(event => !event.skipped).length >= 8) return [];
@@ -606,19 +615,20 @@ function withPersonalRows(which, result) {
 
 // Autoplay: like Android's RadioQueue, keep the music going with radio for the song playing: Spotify's for a Spotify
 // song while Spotify is the source, else YouTube Music's.
-const autoplay = {tried: new Set(), loading: false, waiting: false};
+const autoplay = {tried: new Set(), loading: null /* the queue radio is being found for */, waiting: false, most: 200 /* songs ahead */};
 
 async function extendWithRadio(force = false) {
-  const done = () => { if (!autoplay.loading) autoplay.waiting = false; };
-  if (settings.autoplay === false || !onlineNow || autoplay.loading || onlineQueue.length >= 200) return done();
+  const busy = () => autoplay.loading === onlineQueue, full = () => onlineQueue.length - onlineIndex > autoplay.most;
+  const done = () => { if (!busy()) autoplay.waiting = false; };
+  if (settings.autoplay === false || !onlineNow || busy() || full()) return done();
   if (!force && onlineIndex < onlineQueue.length - 2) return done();
   const item = onlineNow.item, video = onlineNow.videoId || videoID(item);
   const spotify = onlineSource() === "spotify" && item.provider === "spotify" ? item.id : "";
   const seed = spotify || video;
   if (!seed || autoplay.tried.has(seed)) return done();
   autoplay.tried.add(seed);
-  autoplay.loading = true;
   const queue = onlineQueue;
+  autoplay.loading = queue;
   let added = 0;
   try {
     let songs = [], provider = "spotify";
@@ -637,7 +647,7 @@ async function extendWithRadio(force = false) {
     const queued = new Set(onlineQueue.flatMap(item => [item.id, videoID(item) || recordingMatches.get(item.id)]).filter(Boolean));
     for (const track of songs) {
       const id = provider === "spotify" ? recordingMatches.get(track.id) || track.id : videoID(track);
-      if (!id || queued.has(id) || (scores.get(id) || 0) < 0 || dislikedArtist(track, affinity) || onlineQueue.length >= 200) continue;
+      if (!id || queued.has(id) || (scores.get(id) || 0) < 0 || dislikedArtist(track, affinity) || full()) continue;
       queued.add(id);
       const key = provider + ":" + track.id;
       onlineItems.set(key, {...track, provider});
@@ -646,11 +656,11 @@ async function extendWithRadio(force = false) {
     }
   } catch {
     // Radio is a bonus: the queue simply ends when there is nothing more. The next song, or the end, asks again.
-    autoplay.tried.delete(seed);
+    if (queue === onlineQueue) autoplay.tried.delete(seed);
   } finally {
-    autoplay.loading = false;
+    if (autoplay.loading === queue) autoplay.loading = null;
     const waiting = autoplay.waiting;
-    autoplay.waiting = false;
+    if (queue === onlineQueue) autoplay.waiting = false;
     if (added && queue === onlineQueue) {
       if (waiting) stepOnline(1);
       else { if (onlineNow && !onlineNow.useAppleMusic) prefetchNext(); playerBar(); queuePanel(); }
@@ -956,7 +966,7 @@ async function loadCollection(request, more = false) {
   const method = request.radio ? "radio" : browse ? "browse" : !spotify && kind === "playlist" ? "playlist-tracks" : "collection";
   try {
     const args = request.radio ? {id: item.id, videoId: videoID(item)} : spotify ? {uri: `spotify:${kind}:${item.id}`, offset: more ? previous.nextOffset : 0, preserveOccurrences: true}
-      : {id: item.browseId || item.id, params: item.params || "", kind, more};
+      : {id: item.browseId || item.id, params: item.params || "", kind, more, page: more ? request.pages : 0};
     request.error = null;
     const result = await providerRequest(item.provider, method, args);
     if (browse && !request.radio) result.items = (result.sections || []).flatMap(row => row.items || []);
@@ -965,6 +975,7 @@ async function loadCollection(request, more = false) {
       if (previous.editable) result.editable = true;
     }
     request.result = result;
+    request.pages = (more ? request.pages : 0) + 1;
   } catch (error) { request.error = error.message; }
   finally {
     request.loading = false;
@@ -972,150 +983,84 @@ async function loadCollection(request, more = false) {
   }
 }
 
-// Is a song from one service the same recording as one from another?
-// Two services rarely write a song's title the same way, so titles are read, not compared as text: each is taken apart into
-// its core name, its guests, its film, its version (live, a remix, another language, part 2) and labels that change nothing
-// (a remaster, "Official Audio", a subtitle). The same core name, one of the same artists, the same version and the same
-// length make the same recording, whatever else is written. The more is left unsaid, the closer the length has to be.
-// Android does the same (SpotifyModels.kt); recording-match.json and spotify-songs.json test both.
-const matching = (() => {
-  const set = words => new Set(words.split(" "));
-  const letters = {ø: "o", ł: "l", đ: "d", ß: "ss", æ: "ae", œ: "oe", "&": " and "};
-  const bracket = /[([]([^()[\]]*)[)\]]/, dash = /\s+(?:[-–—]+|\|)\s+/;
-  const guestTail = /\s(?:feat\.?|ft\.?|featuring)\s+(.*)$/i, guestTag = /^\s*(?:feat\.?|ft\.?|featuring|with)\s+(.*)$/i, filmTag = /^\s*from\s+(.*)$/i;
-  const names = /\s+(?:feat\.?|ft\.?|and|with)\s+|[,;&]/i, year = /^(?:19|20)\d\d$/, digits = /^\d+$/;
-  const decoration = set("official audio video music lyric lyrics visualizer visualiser hd hq 4k mv clip");
-  const labels = set("remaster remastered digital digitally radio single album original version edit mix explicit clean mono stereo soundtrack bonus track deluxe anniversary edition ost motion picture the");
-  // Every language's English name, from the system: "(Hindi)" or "- Spanish Version" is a recording of its own.
-  const languages = () => {
-    const letter = [..."abcdefghijklmnopqrstuvwxyz"], names = new Intl.DisplayNames(["en"], {type: "language", fallback: "none"});
-    return letter.flatMap(a => letter.map(b => names.of(a + b)?.toLowerCase())).filter(name => /^\p{L}{3,}$/u.test(name || "")).concat("mandarin", "cantonese");
-  };
-  const versions = set("live remix cover acoustic instrumental karaoke slowed sped nightcore extended demo tribute unplugged orchestral symphonic reprise interlude intro outro "
-    + "session sessions medley mashup bootleg dub dubbed reverb 8d lofi piano acapella cappella part pt vol volume chapter act");
-  for (const name of languages()) versions.add(name);
-  // With a name in front these say which version it is: "Taylor's Version", "More Booty Mix".
-  const named = set("version mix edit remix flip rework");
-  const imitation = set("tribute karaoke cover covers lullaby lullabies style famous");
-  const otherActs = new Set([...imitation, "kids", "players", "orchestra", "piano", "instrumental"]);
-  // Share of a song's length the two services may differ by, and its bounds in milliseconds.
-  const tolerance = (share, least, most) => ({most, of: length => Math.max(least, Math.min(most, length * share))});
-  const sameName = tolerance(0.02, 2500, 6000), otherLabel = tolerance(0.03, 4000, 8000);
-  const toTheSecond = 2000; // YouTube Music gives whole seconds.
-  const likeness = 0.9, labelStep = 1, unsaidStep = 3, extraArtistStep = 0.5;
-  const text = value => String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]+/g, "").toLowerCase().replace(/[\u0300-\u036f]+/g, "")
-    .replace(/['’‘`´ʼ]/g, "").replace(/[øłđßæœ&]/g, letter => letters[letter]).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const words = value => new Set(value.split(" ").filter(Boolean));
-  const artists = value => String(value || "").split(names).map(name => text(name).replace(/ topic$/, "").replace(/^the /, "").trim()).filter(Boolean);
-  const alike = (a, b) => {
-    if (!a || !b) return false;
-    const x = words(a), y = words(b);
-    return a === b || [...x].filter(word => y.has(word)).length * 2 / (x.size + y.size) >= likeness;
-  };
-  const read = raw => {
-    const guests = [], films = [], version = new Set(), label = new Set(), subtitles = [], tags = [];
-    const number = word => digits.test(word) && !year.test(word);
-    const withoutGuest = value => {
-      const found = guestTail.exec(value);
-      if (found) guests.push(...artists(found[1]));
-      return found ? value.slice(0, found.index) : value;
-    };
-    let rest = String(raw || "").trim();
-    // "(Everything I Do) I Do It for You": brackets at the start belong to the name.
-    const first = bracket.exec(rest);
-    if (first?.index === 0 && text(rest.slice(first[0].length))) rest = first[1] + " " + rest.slice(first[0].length);
-    for (let found; (found = bracket.exec(rest));) { tags.push(found[1]); rest = rest.slice(0, found.index) + " " + rest.slice(found.index + found[0].length); }
-    const [lead, ...more] = rest.split(dash);
-    const name = withoutGuest(lead).trim().replace(/\s+/g, " "), core = text(name);
-    for (const word of words(core)) if (versions.has(word)) version.add(word);
-    for (const tag of [...tags, ...more].map(withoutGuest)) {
-      const guest = guestTag.exec(tag);
-      if (guest) { guests.push(...artists(guest[1])); continue; }
-      for (const piece of tag.split(/[/;|]/)) {
-        const film = filmTag.exec(piece);
-        if (film) { if (text(film[1])) films.push(text(film[1])); continue; }
-        const all = [...words(text(piece))], said = all.filter(word => !decoration.has(word));
-        if (!said.length || said.every(number) && all.length > said.length) continue;
-        const special = said.filter(word => versions.has(word));
-        if (said.every(word => labels.has(word) || year.test(word))) {
-          for (const word of said) if (word !== "version" && word !== "the") label.add(word === "remastered" ? "remaster" : word);
-        } else if (special.length) {
-          for (const word of [...special, ...said.filter(word => number(word) && !special.includes("live"))]) version.add(word);
-        } else if (said.some(word => named.has(word) || number(word))) version.add(text(piece));
-        else subtitles.push(text(piece));
-      }
-    }
-    return {name, core, guests, films, subtitles, version: [...version].sort().join(), label: [...label].sort().join(), whole: [core, ...subtitles].join(" ")};
-  };
-  // "Dave Brubeck" and "The Dave Brubeck Quartet", but never a tribute act.
-  const sameAct = (a, b) => {
-    if (a === b) return true;
-    const [small, large] = [words(a), words(b)].sort((x, y) => x.size - y.size);
-    return small.size >= 2 && [...small].every(word => large.has(word)) && ![...large].some(word => !small.has(word) && otherActs.has(word));
-  };
-  const said = song => ` ${text(song.title + " " + (song.artist || ""))} `;
-  /** How far a song is from the item: null when it is another recording, 0 when both services say the same, more for each thing only one says. */
-  const distance = (item, song) => {
-    const mineMs = Number(item.durationMs), length = Math.abs(mineMs - Number(song.durationMs));
-    if (!(mineMs > 0) || !(Number(song.durationMs) > 0) || length > otherLabel.most) return null;
-    const a = read(item.title), b = read(song.title);
-    if (a.version !== b.version || !(alike(a.core, b.core) || alike(a.whole, b.whole))) return null;
-    if (a.films.length && b.films.length && !a.films.some(x => b.films.some(y => alike(x, y)))) return null;
-    const saidA = said(item), saidB = said(song), missing = (names, where) => names.some(name => !where.includes(` ${name} `));
-    if (missing(b.guests, saidA) || missing([...words(text(song.artist))].filter(word => imitation.has(word)), saidA)) return null;
-    const mine = artists(item.artist), theirs = artists(song.artist);
-    if (!mine.some(x => theirs.some(y => sameAct(x, y)))) return null;
-    let steps = (a.label !== b.label ? labelStep : 0) + (theirs.includes(mine[0]) ? 0 : labelStep);
-    // Something only one of them says could be another recording, so the length has to agree to the second.
-    const differ = !alike(a.whole, b.whole), unsaid = missing(a.guests, saidB) || differ;
-    if (differ && a.subtitles.some(x => !b.subtitles.includes(x)) && b.subtitles.some(x => !a.subtitles.includes(x))) return null;
-    if (unsaid) steps += unsaidStep;
-    const most = (unsaid ? toTheSecond : steps ? otherLabel.of(mineMs) : sameName.of(mineMs));
-    return length <= most ? steps : null;
-  };
-  // Videos are often titled "Artist - Song".
-  const withoutArtist = song => {
-    const [lead, ...rest] = String(song.title || "").split(" - "), named = artists(lead), by = artists(song.artist);
-    return rest.length && named.length && named.every(name => by.includes(name)) ? {...song, title: rest.join(" - ")} : song;
-  };
-  /** The recording to play for the item: the closest one, and of equals the one listed first. */
-  const best = (item, candidates) => {
-    const known = said(item);
-    let found, least = Infinity;
-    for (const song of candidates) {
-      const steps = distance(item, withoutArtist(song));
-      const total = steps === null ? Infinity : steps + (artists(song.artist).every(name => known.includes(` ${name} `)) ? 0 : extraArtistStep);
-      if (total < least) { least = total; found = song; }
-    }
-    return found;
-  };
-  /** A second, shorter search for when the full title and every artist found nothing. */
-  const plainQuery = item => (read(item.title).name + " " + String(item.artist || "").split(", ")[0]).trim();
-  return {distance, best, plainQuery};
-})();
+// SongMatching.js decides whether two services mean the same recording; recording-match.json and spotify-songs.json
+// test it here and on Android.
+const matching = createSongMatching(songTitleWords);
+
+const recordingSearches = new Map(); // Under way, so a song looked up ahead is not searched twice.
+const missingRecordings = new Map(); // Songs YouTube has no recording of, and until when not to ask again.
+const refusedRecordings = new Map(); // Videos YouTube would not play for a song.
+const missingFor = 5 * 60 * 1000, mostRefused = 3, songsRemembered = 256;
+
+function remember(map, key, value) {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > songsRemembered) map.delete(map.keys().next().value);
+}
 
 /** YouTube's recording of a Spotify song; the answer is kept, so the next song can be found before its turn. */
-async function findRecording(item) {
+function findRecording(item) {
   const known = recordingMatches.get(item.id);
-  if (known) return known;
-  const search = async (query, method = "search-songs") => matching.best(item, ((await providerRequest("youtube", method, {query: query.slice(0, 400)})).tracks || []).filter(videoID));
+  if (known) return Promise.resolve(known);
+  if (missingRecordings.get(item.id) > Date.now()) return Promise.reject(noRecording());
+  let search = recordingSearches.get(item.id);
+  if (!search) {
+    search = searchRecording(item).finally(() => recordingSearches.delete(item.id));
+    recordingSearches.set(item.id, search);
+  }
+  return search;
+}
+
+function noRecording() {
+  return Object.assign(new Error("No matching recording was found on this Mac or YouTube Music."), {problem: "SPOTIFY_MATCH"});
+}
+
+/** Searches until a recording leaves no doubt; a doubtful one is only played when no search finds better. */
+async function searchRecording(item) {
   const full = (item.title + " " + (item.artist || "")).trim(), plain = matching.plainQuery(item);
-  const match = await search(full) || (plain === full ? null : await search(plain))
-    || await search(plain, "search-videos"); // Some songs are on YouTube only as the artist's own video.
-  if (!match) throw Object.assign(new Error("No matching recording was found on this Mac or YouTube Music."), {problem: "SPOTIFY_MATCH"});
-  if (recordingMatches.size >= 256) recordingMatches.delete(recordingMatches.keys().next().value);
-  recordingMatches.set(item.id, videoID(match));
-  return videoID(match);
+  // Some songs are on YouTube only as the artist's own video.
+  const searches = [["search-songs", full], ...(plain === full ? [] : [["search-songs", plain]]), ["search-videos", plain]];
+  const refused = refusedRecordings.get(item.id), seen = [];
+  let closest;
+  for (const [method, query] of searches) {
+    try {
+      const {tracks = []} = await providerRequest("youtube", method, {query: query.slice(0, 400)});
+      seen.push(...tracks.filter(song => videoID(song) && !refused?.has(videoID(song))));
+    } catch (error) {
+      if (closest) break;
+      throw error;
+    }
+    closest = matching.closest(item, seen);
+    if (closest?.sure) break;
+  }
+  if (!closest) {
+    remember(missingRecordings, item.id, Date.now() + missingFor);
+    throw noRecording();
+  }
+  remember(recordingMatches, item.id, videoID(closest.song));
+  return videoID(closest.song);
+}
+
+/** YouTube would not play the recording found for a Spotify song: look for another one, a few times. */
+function tryAnotherRecording(problem) {
+  const {item, videoId} = onlineNow;
+  if (videoID(item) || !videoId || !songProblems.has(problem)) return false;
+  const refused = refusedRecordings.get(item.id) || new Set();
+  remember(refusedRecordings, item.id, refused.add(videoId));
+  recordingMatches.delete(item.id);
+  if (refused.size >= mostRefused) return false;
+  startOnlineItem(item, passing.movedOn);
+  return true;
 }
 
 function localRecording(item) {
-  const track = matching.best(item, state.tracks.map(track => ({id: track.id, title: track.title, artist: track.artist, durationMs: track.duration * 1000})));
-  return track && tracks.get(track.id) || track;
+  const match = matching.closest(item, state.tracks.map(track => ({id: track.id, title: track.title, artist: track.artist, durationMs: track.duration * 1000})));
+  return match?.sure ? tracks.get(match.song.id) : undefined;
 }
 
 // One song nobody can play must not end the queue. A song the queue moved on to by itself (or with Next) is passed over
 // when the problem is that song; a song you picked keeps its error, and so does a problem the next song would have too.
-const songProblems = new Set(["SPOTIFY_MATCH", "PLAYER_REJECTED", "NO_AUDIO", "LIVE_UNSUPPORTED", "VIDEO_MISMATCH"]);
+const songProblems = new Set(["SPOTIFY_MATCH", "PLAYER_REJECTED", "AUTH_REQUIRED", "NO_AUDIO", "FORMAT_UNAVAILABLE", "LIVE_UNSUPPORTED", "VIDEO_MISMATCH"]);
 const passing = {movedOn: false, count: 0, most: 5}; // More in a row means something else is wrong.
 
 function passOver(problem) {
@@ -1174,6 +1119,7 @@ function queueOnline(key, next) {
   if (!onlineNow) {
     onlineQueue = [item];
     onlineIndex = 0;
+    autoplay.tried.clear();
     startOnlineItem(item);
     return;
   }
@@ -1207,6 +1153,10 @@ function openOnlineItem(key, element) {
 
 async function startOnlineItem(item, movedOn = false) {
   passing.movedOn = movedOn;
+  if (!movedOn) { // A song somebody picked is asked for afresh.
+    passing.count = 0;
+    missingRecordings.delete(item.id);
+  }
   recordPlay(onlineNow);
   // The Mac's own copy of the last song stops now, not when the next one has loaded.
   if (onlineNow?.localID && state.playing) post("toggle");
@@ -1214,7 +1164,7 @@ async function startOnlineItem(item, movedOn = false) {
   const selection = {item, key: item.provider + ":" + item.id};
   onlineNow = selection;
   onlinePlayback = {videoId: null, duration: 0, loading: true, position: 0};
-  appleMusicPlayback = {videoId: null, duration: 0, loading: false, position: 0, playing: false};
+  appleMusicPlayback = {...appleMusicIdle};
   selection.useAppleMusic = false;
   refreshOnlineSelection();
 
@@ -1244,21 +1194,30 @@ async function startOnlineItem(item, movedOn = false) {
     // Try Apple Music first if preferred
     if (preferAppleMusic && item.title && item.artist) {
       selection.useAppleMusic = true;
-      appleMusicPlayback = {videoId: id, duration: 0, loading: true, position: 0, playing: false};
+      appleMusicPlayback = {...appleMusicIdle, videoId: id, loading: true};
+      onlinePlayback = {...onlinePlayback, loading: false};
       playerBar();
       post("playAppleMusic", {id, title: item.title, artist: item.artist, durationMs: item.durationMs || 0});
       extendWithRadio();
       return;
     }
 
-    post("playOnline", {id, history: rememberHistory()});
-    prefetchNext();
+    playFromYouTube(selection);
     extendWithRadio();
   } catch (error) {
     if (onlineNow !== selection || passOver(error.problem)) return;
     onlinePlayback = {...onlinePlayback, loading: false, error: error.message};
     playerBar();
   }
+}
+
+function playFromYouTube(selection) {
+  selection.useAppleMusic = false;
+  appleMusicPlayback = {...appleMusicIdle};
+  onlinePlayback = {videoId: null, duration: 0, loading: true, position: 0};
+  post("playOnline", {id: selection.videoId, history: rememberHistory()});
+  prefetchNext();
+  playerBar();
 }
 
 // Find the next song and its stream once the current track starts.
@@ -1287,9 +1246,9 @@ function toggleOnlineSelection() {
   autoplay.waiting = false;
   if (onlineNow?.localID && !onlinePlayback.error) {
     post("toggle");
-  } else if (onlineNow?.useAppleMusic && appleMusicPlayback.videoId) {
-    if (appleMusicPlayback.error) startOnlineItem(onlineNow.item);
-    else post("toggleAppleMusic");
+  } else if (onlineNow?.useAppleMusic) {
+    if (appleMusicPlayback.videoId) post("toggleAppleMusic");
+    else startOnlineItem(onlineNow.item); // It has ended.
   } else if (onlineNow?.videoId) {
     post("toggleOnline");
   } else if (onlineNow && !onlinePlayback.loading) {
@@ -1400,7 +1359,7 @@ window.humUI.onlinePlayback = snapshot => {
   if (!onlineNow) return;
   onlinePlayback = snapshot;
   if (snapshot.playing) passing.count = 0;
-  if (snapshot.error && passOver(snapshot.problem)) return;
+  if (snapshot.error && (tryAnotherRecording(snapshot.problem) || passOver(snapshot.problem))) return;
   playerBar();
 };
 window.humUI.youtubeMetadata = ({videoId, durationMs}) => {
@@ -1559,6 +1518,7 @@ async function accountAction(provider, action, atLaunch = false) {
     }
     for (const key of feedPages.keys()) if (key.startsWith(provider + ":")) feedPages.delete(key);
     accountPlaylists.delete(provider);
+    if (provider === "youtube") forgetPersonal();
     // A fresh sign-in makes that account the catalogue for Home, Discover and Online Library.
     if (action === "verifyProvider" && result.name && (provider === "spotify" || onlineSource() === "local")) {
       setSettings({source: provider});
@@ -1600,7 +1560,8 @@ Object.assign(actions, {
     preferences.playedOnline = playedOnline;
     playEvents.length = 0;
     preferences.playEvents = playEvents;
-    personalRows.clear();
+    forgetPersonal();
+    post("clearAudioCache");
     saveLibrary();
     renderPage();
     notify("Listening history cleared.");

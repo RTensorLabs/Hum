@@ -46,9 +46,9 @@ const importButton = button("import", "Import Audio", "plus", "", true);
 const albumFor = track => albums.get(albumKey(track));
 
 function artContents(album) {
-  const image = album?.artwork;
-  return typeof image === "string" && /^data:image\/(?:png|jpeg|webp|gif);base64,/.test(image)
-    ? `<img src="${esc(image)}" alt="">` : I.note;
+  const image = album?.artwork; // A cover the app keeps on disk; see LocalCovers in LocalPlayer.swift.
+  return /^hum-cover:\/\/art\/[0-9a-f]{64}$/.test(image || "")
+    ? `<img src="${esc(image)}" alt="" loading="lazy" decoding="async">` : I.note;
 }
 
 function artStyle(album) {
@@ -91,10 +91,37 @@ function trackRow(track, index, options = {}) {
     <span class="dur">${fmt(track.duration)}</span></div>`;
 }
 
+// A library can hold thousands of songs. A list that long keeps only the rows near the window in the page, over
+// padding as tall as the rest; .long-list in Hum.css gives every row the same height.
+const longLists = {from: 200 /* songs */, rowHeight: 56 /* and the gap below it */, spare: 20 /* rows above and below the window */, onPage: []};
+
 function list(ids, playlist = false) {
-  return `<div class="list compact">${ids.map(id => tracks.get(id)).filter(Boolean)
-    .map((track, i) => trackRow(track, i, {number: true, playlist})).join("")}</div>`;
+  const songs = ids.map(id => tracks.get(id)).filter(Boolean);
+  if (songs.length > longLists.from) {
+    longLists.onPage.push({songs, playlist});
+    return `<div class="list compact long-list" data-list="${longLists.onPage.length - 1}" style="height:${songs.length * longLists.rowHeight}px"></div>`;
+  }
+  return `<div class="list compact">${songs.map((track, i) => trackRow(track, i, {number: true, playlist})).join("")}</div>`;
 }
+
+function drawLongLists() {
+  if (!longLists.onPage.length) return;
+  const window = $("scroll").getBoundingClientRect(), {rowHeight, spare} = longLists;
+  for (const element of $("page").querySelectorAll(".long-list")) {
+    const {songs, playlist} = longLists.onPage[element.dataset.list];
+    const above = window.top - element.getBoundingClientRect().top;
+    // In steps of the spare rows, so most scrolling redraws nothing.
+    const first = Math.max(0, (Math.floor(above / rowHeight / spare) - 1) * spare);
+    const last = Math.min(songs.length, first + Math.ceil(window.height / rowHeight) + 3 * spare);
+    if (element.dataset.first === String(first) && element.dataset.last === String(last)) continue;
+    element.dataset.first = first;
+    element.dataset.last = last;
+    element.style.paddingTop = Math.min(first, songs.length) * rowHeight + "px";
+    element.innerHTML = songs.slice(first, last).map((track, i) => trackRow(track, first + i, {number: true, playlist})).join("");
+  }
+}
+$("scroll").addEventListener("scroll", drawLongLists, {passive: true});
+addEventListener("resize", drawLongLists);
 
 function blank(message) {
   return `<div class="empty">${esc(message)}</div>`;
@@ -294,6 +321,7 @@ function renderPage() {
   const previousWave = $("rWave");
   if (previousWave) waveObserver.unobserve(previousWave);
   onlineItems.clear();
+  longLists.onPage = [];
   $("page").classList.toggle("room-page", view === "room");
   $("win").classList.toggle("in-room", view === "room");
   $("page").innerHTML = error + page();
@@ -301,6 +329,7 @@ function renderPage() {
   $("bLyr").setAttribute("aria-pressed", view === "room");
   sidebar();
   if (keepScroll !== null) $("scroll").scrollTop = keepScroll;
+  drawLongLists();
   const roomWave = $("rWave");
   if (roomWave) {
     waveObserver.observe(roomWave);
@@ -471,7 +500,7 @@ function publishNowPlaying() {
     playing: !!playing
   };
   const artwork = $("nArt").querySelector("img")?.getAttribute("src") || "";
-  const key = [info.title, info.artist, Math.round(info.duration), info.playing, artwork.length].join("\u0001");
+  const key = [info.title, info.artist, Math.round(info.duration), info.playing, artwork].join("\u0001");
   const at = performance.now();
   const last = nowPlayingSent;
   if (last && last.key === key) {
@@ -540,7 +569,7 @@ function setPlayerVolume(value) {
 function playerBar() {
   renderVolume();
   syncRoom();
-  if (onlineNow?.useAppleMusic && typeof appleMusicPlayback !== "undefined" && appleMusicPlayback.videoId) { renderAppleMusicPlayer(); return; }
+  if (onlineNow?.useAppleMusic && appleMusicPlayback.videoId) { renderAppleMusicPlayer(); return; }
   if (onlineNow) { renderOnlinePlayer(); return; }
   const track = tracks.get(state.currentID);
   const artwork = track ? albumFor(track) : null;
@@ -619,6 +648,7 @@ window.humUI = {
     if (snapshot.tracks) rebuildCatalogue();
     if (onlineNow?.localID && (state.currentID === onlineNow.localID || state.error)) {
       onlinePlayback = {...onlinePlayback, playing: state.playing, position: state.position, loading: false, error: state.error};
+      if (state.playing) passing.count = 0;
     }
     if (refresh) {
       if (rememberHistory() && state.playing && state.currentID && recent[0] !== state.currentID) {

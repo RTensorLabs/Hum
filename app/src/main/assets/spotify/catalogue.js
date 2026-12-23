@@ -109,7 +109,7 @@
       .filter(url => /^https:\/\/open\.spotifycdn\.com\/cdn\/build\/web-player\/[^?#]+\.js(?:\?.*)?$/.test(url))
       // The player loads more files than are inspected: its main and search bundles hold the queries, so they go first.
       .map(url => [/\/(?:web-player|xpui-routes-search)\.[^/]*$/.test(url) ? 0 : 1, url]).sort((a, b) => a[0] - b[0])
-      .map(entry => entry[1]).slice(0, 24).filter(url => !scanned.has(url));
+      .map(entry => entry[1]).filter(url => !scanned.has(url)).slice(0, 24);
     let cursor = 0, total = 0;
     const abort = new AbortController(), deadline = setTimeout(() => abort.abort(), 20000);
     try { await Promise.all([0, 1, 2].map(async () => {
@@ -119,11 +119,11 @@
         let text;
         try {
           const response = await fetch(url, {credentials: 'omit', signal: abort.signal});
-          if (!response.ok || Number(response.headers.get('content-length') || 0) > 16000000) continue;
-          text = await response.text();
+          if (!response.ok) continue;
+          text = Number(response.headers.get('content-length') || 0) > 16000000 ? null : await response.text();
         } catch { continue; }
         // Spotify's main bundle alone is over 5 MB; an oversized file is skipped without stopping the others.
-        if (text.length > 16000000) continue;
+        if (text === null || text.length > 16000000) { scanned.add(url); continue; }
         total += text.length;
         if (total > 48000000) break;
         // Current public web bundles declare persisted operations as constructor arguments.
@@ -145,7 +145,7 @@
     await auth();
     if (!operations.has(name)) await definitions(name);
     const hash = operations.get(name);
-    if (!hash) { scanned.clear(); throw Error('PAGE_CHANGED'); }
+    if (!hash) throw Error('PAGE_CHANGED');
     const loader = (await platform()).getGraphQLLoader();
     const response = await loader({name, operation: 'query', sha256Hash: hash, value: null}, variables);
     if (response?.errors?.length) {

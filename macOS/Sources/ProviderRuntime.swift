@@ -163,15 +163,16 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
         let input = ["id": id, "operation": method, "args": args] as [String: Any]
         guard let page = spotify else { fail(id, "Spotify could not load the catalogue. Reconnect in Settings."); return }
         spotifyCalls.insert(id)
-        Task { @MainActor [weak self] in
+        // Held weakly: after Disconnect the signed-in page has to go, whatever it was still answering.
+        Task { @MainActor [weak self, weak page] in
             try? await Task.sleep(for: .seconds(Self.spotifyAnswerLimit))
             guard let self, self.spotifyCalls.remove(id) != nil else { return }
             // A page that stopped answering is opened again for the next request.
-            if self.spotify === page { self.spotifyReady = false }
+            if let page, self.spotify === page { self.spotifyReady = false }
             self.fail(id, "Spotify took too long to respond. Check your connection and retry.")
         }
         page.callAsyncJavaScript("return await humSpotifyCatalogue(raw)", arguments: ["raw": Self.json(input)],
-                                     in: nil, in: .page) { [weak self] result in
+                                     in: nil, in: .page) { [weak self, weak page] result in
             guard self?.spotifyCalls.remove(id) != nil else { return }
             if case let .success(value) = result, let data = value as? String, let message = Self.decode(data) {
                 if let output = message["result"] as? [String: Any], message["ok"] as? Bool == true {
@@ -181,7 +182,7 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
                                ? "Connect Spotify in Settings to continue." : "Spotify could not return this catalogue. Reconnect or retry.")
                 }
             } else {
-                if self?.spotify === page { self?.spotifyReady = false }
+                if let page, self?.spotify === page { self?.spotifyReady = false }
                 self?.fail(id, "Spotify could not load the catalogue. Reconnect in Settings.")
             }
         }
@@ -298,6 +299,11 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
     private func configureYouTube(_ session: [String: Any]) {
         youtubeCookie = session["cookie"] as? String
         youtubeSession = Self.json(session)
+        // The page has given what it was opened for. Kept, it would go on using memory and the network unseen.
+        if youtubeWindow == nil {
+            youtubeAccount?.stopLoading()
+            youtubeAccount = nil
+        }
     }
 
     func disconnect(_ provider: String) async {
@@ -309,6 +315,9 @@ final class ProviderRuntime: NSObject, WKNavigationDelegate, WKScriptMessageHand
             spotifyWindow?.close()
             spotifyWindow = nil
             drainSpotify("Spotify was disconnected.")
+            let unanswered = spotifyCalls
+            spotifyCalls.removeAll()
+            for id in unanswered { fail(id, "Spotify was disconnected.") }
         } else {
             youtubeAccount?.stopLoading()
             youtubeWindow?.close()

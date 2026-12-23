@@ -65,6 +65,12 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         nowPlaying.command = { [weak self] name, position in
             self?.send("remote", ["command": name, "position": position as Any? ?? NSNull()])
         }
+        appleMusic.choose = { [weak self] item, candidates in
+            guard let self, self.ready else { return nil }
+            return try? await self.webView.callAsyncJavaScript("return window.humUI.pickRecording(item, candidates)",
+                arguments: ["item": item, "candidates": candidates], in: nil, contentWorld: .page) as? Int
+        }
+        nowPlaying.localCover = { [weak self] name in self?.player.cover(name) }
         appleMusic.didEnd = { [weak self] id in self?.send("appleMusicEnded", ["videoId": id]) }
         clock = Timer.scheduledTimer(timeInterval: 0.25, target: self,
                                      selector: #selector(publishPosition), userInfo: nil, repeats: true)
@@ -75,6 +81,8 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     private func createWindow() {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "hum")
+        configuration.setURLSchemeHandler(CoverScheme(covers: { [weak self] name in self?.player.cover(name) }),
+                                          forURLScheme: LocalPlayer.coverScheme)
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.underPageBackgroundColor = NSColor(srgbRed: 0.141, green: 0.145, blue: 0.153, alpha: 1)
@@ -229,6 +237,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
             }
+        case "clearAudioCache": online.clearCache()
         case "stopOnline":
             online.stop()
             appleMusic.stop(notify: false)
@@ -279,11 +288,10 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
                 online.stop()
                 appleMusic.setVolume(player.snapshot(includeCatalogue: false)["volume"] as? Double ?? 1)
                 Task { @MainActor in
-                    await appleMusic.play(videoId: videoId, title: title, artist: artist)
+                    await appleMusic.play(videoId: videoId, title: title, artist: artist,
+                                          durationMs: command["durationMs"] as? Double ?? 0)
                 }
             }
-        case "stopAppleMusic":
-            appleMusic.stop()
         case "toggleAppleMusic":
             appleMusic.toggle()
         case "seekAppleMusic":
@@ -300,22 +308,6 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
                     "hasLibrary": hasLibrary,
                     "name": name as Any? ?? NSNull()
                 ])
-            }
-        case "searchAppleMusic":
-            if let title = command["title"] as? String,
-               let artist = command["artist"] as? String,
-               let durationMs = command["durationMs"] as? Int {
-                Task { @MainActor in
-                    if let result = await appleMusic.searchMatch(title: title, artist: artist, durationMs: durationMs) {
-                        send("appleMusicMatch", [
-                            "found": result.found,
-                            "hasLossless": result.hasLossless,
-                            "hasAtmos": result.hasAtmos,
-                            "inLibrary": result.inLibrary,
-                            "hasPreview": result.hasPreview
-                        ])
-                    }
-                }
             }
         default: break
         }
@@ -342,4 +334,23 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
             "appleMusicPosition": appleMusic.position
         ])
     }
+}
+
+/// Serves the covers of imported songs to Hum's own page, so they never travel inside its HTML.
+@MainActor
+final class CoverScheme: NSObject, WKURLSchemeHandler {
+    private let covers: (String) -> Data?
+    init(covers: @escaping (String) -> Data?) { self.covers = covers }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let url = task.request.url, let data = covers(url.lastPathComponent) else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        task.didReceive(URLResponse(url: url, mimeType: "image/jpeg", expectedContentLength: data.count, textEncodingName: nil))
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {} // Answered at once, so there is nothing to stop.
 }

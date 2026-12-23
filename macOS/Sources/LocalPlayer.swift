@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CryptoKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -16,7 +17,10 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
         var duration: Double
         let storedFilename: String
         let sourcePath: String?
-        let artwork: Data?
+        /// The cover's file name in Covers. Songs of one album share a file.
+        var cover: String?
+        /// Covers used to be kept in library.json itself; `moveCoversOut` turns them into files.
+        var artwork: Data?
 
         func toSnapshotDictionary() -> [String: Any] {
             var entry: [String: Any] = [
@@ -26,9 +30,7 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
                 "album": album,
                 "duration": duration.isFinite && duration >= 0 ? duration : 0.0
             ]
-            if let artwork {
-                entry["artwork"] = "data:image/jpeg;base64," + artwork.base64EncodedString()
-            }
+            if let cover { entry["artwork"] = "\(LocalPlayer.coverScheme)://art/\(cover)" }
             return entry
         }
     }
@@ -56,6 +58,8 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
     private let fileManager = FileManager.default
     private let libraryDirectory: URL
     private let tracksDirectory: URL
+    private let coversDirectory: URL
+    nonisolated static let coverScheme = "hum-cover"
     private let manifestURL: URL
     /// library.json exists but could not be read. It is set aside, not overwritten, by the next save.
     private var manifestUnreadable = false
@@ -87,6 +91,7 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
             .appendingPathComponent("LocalLibrary", isDirectory: true)
         self.libraryDirectory = libraryDir
         self.tracksDirectory = libraryDir.appendingPathComponent("Tracks", isDirectory: true)
+        self.coversDirectory = libraryDir.appendingPathComponent("Covers", isDirectory: true)
         self.manifestURL = libraryDir.appendingPathComponent("library.json", isDirectory: false)
         super.init()
         loadPersistedLibrary()
@@ -546,7 +551,7 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
             return fileManager.fileExists(atPath: localURL.path) ? path : nil
         })
 
-        let tracksDir = tracksDirectory
+        let tracksDir = tracksDirectory, coversDir = coversDirectory
         let currentImport = Task { () -> ([TrackRecord], [String]) in
             var imported: [TrackRecord] = []
             var failures: [String] = []
@@ -581,7 +586,7 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
                         duration: metadata.duration,
                         storedFilename: storedFilename,
                         sourcePath: canonicalPath,
-                        artwork: metadata.artwork
+                        cover: metadata.artwork.flatMap { Self.storeCover($0, in: coversDir) }
                     )
                     imported.append(record)
                     seenSources.insert(canonicalPath)
@@ -765,6 +770,31 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
     private func ensureStorageDirectories() throws {
         try fileManager.createDirectory(at: libraryDirectory, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: tracksDirectory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: coversDirectory, withIntermediateDirectories: true)
+    }
+
+    /// Writes a cover under a name made from its contents, so the same picture is stored once.
+    private nonisolated static func storeCover(_ data: Data, in directory: URL) -> String? {
+        let name = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let url = directory.appendingPathComponent(name, isDirectory: false)
+        if FileManager.default.fileExists(atPath: url.path) { return name }
+        return (try? data.write(to: url, options: .atomic)) == nil ? nil : name
+    }
+
+    func cover(_ name: String) -> Data? {
+        guard name.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else { return nil }
+        return try? Data(contentsOf: coversDirectory.appendingPathComponent(name, isDirectory: false))
+    }
+
+    /// With thousands of songs, covers inside library.json made every change of volume write hundreds of megabytes.
+    private func moveCoversOut() {
+        guard tracks.contains(where: { $0.artwork != nil }) else { return }
+        for index in tracks.indices {
+            guard let data = tracks[index].artwork, let name = Self.storeCover(data, in: coversDirectory) else { continue }
+            tracks[index].cover = name
+            tracks[index].artwork = nil
+        }
+        persistLibraryNow()
     }
 
     private func loadPersistedLibrary() {
@@ -798,6 +828,7 @@ final class LocalPlayer: NSObject, AVAudioPlayerDelegate {
             self.volume = state.volume.isFinite ? Self.clampVolume(state.volume) : Self.defaultVolume
             self.surroundMode = state.surroundMode ?? .downmix
             self.isPlaying = false
+            moveCoversOut()
         } catch {
             manifestUnreadable = true
             self.error = "Failed to load saved library: \(error.localizedDescription)"

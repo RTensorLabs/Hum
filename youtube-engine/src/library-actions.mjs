@@ -122,12 +122,12 @@ export function createLibraryActions() {
       const session = args.importSession || '';
       if (typeof session !== 'string' || session.length > 36 || session && !/^[a-f0-9-]+$/.test(session)) throw fail('PLAYLIST', 'Choose a valid import session.');
       const key = session ? `${id}:${session}` : id;
-      const previous = pages.get(key);
-      if (args.more && !previous) throw fail('PLAYLIST_CURSOR', 'Reopen the playlist before loading more.');
-      if (args.more && !previous.has_continuation) return {tracks: [], hasMore: false, skipped: 0};
-      const page = args.more ? await previous.getContinuation() : await api.music.getPlaylist(id);
-      pages.set(key, page);
-      if (pages.size > 24) pages.delete(pages.keys().next().value);
+      const previous = pages.get(key), number = !args.more ? 0 : Number.isInteger(args.page) ? args.page : (previous?.number ?? 0) + 1;
+      // A page asked for again, because its answer came too late, is the same page and not the one after it.
+      if (args.more && number === previous?.number) return previous.result;
+      if (args.more && number !== previous?.number + 1) throw fail('PLAYLIST_CURSOR', 'Reopen the playlist before loading more.');
+      if (args.more && !previous.page.has_continuation) return {tracks: [], hasMore: false, skipped: 0};
+      const page = args.more ? await previous.page.getContinuation() : await api.music.getPlaylist(id);
       const tracks = (page.contents || []).map(node => {
         const song = track(node);
         if (!song) return null;
@@ -135,9 +135,12 @@ export function createLibraryActions() {
         const setId = remove?.endpoint?.payload?.actions?.find(a => a.setVideoId)?.setVideoId || node.set_video_id || '';
         return { ...song, playlistItemId: setId };
       }).filter(Boolean);
-      const editable = owned.has(id) || (args.more && previous?.header?.type === 'MusicEditablePlaylistDetailHeader')
+      const editable = owned.has(id) || (args.more && previous.result.editable)
         || page.header?.type === 'MusicEditablePlaylistDetailHeader';
-      return {tracks, skipped: Math.max(0, (page.contents || []).length - tracks.length), title: String(page.title || page.header?.title || ''), hasMore: !!page.has_continuation, editable};
+      const result = {tracks, skipped: Math.max(0, (page.contents || []).length - tracks.length), title: String(page.title || page.header?.title || ''), hasMore: !!page.has_continuation, editable};
+      pages.delete(key); pages.set(key, {number, page, result});
+      if (pages.size > 24) pages.delete(pages.keys().next().value);
+      return result;
     }
     if (method === 'playlist-add') return edit(api, id, { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId(args.videoId) });
     if (method === 'playlist-remove') {

@@ -246,3 +246,7 @@ dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; 
 .hum-spinner i:nth-child(4) { animation-delay: -.459s; }
 @keyframes hum-wave { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) { .hum-spinner i { animation: none; transform: scaleY(.6); } }
+
+/* Hum.js draws only the rows near the window, so each, with the list's gap of 2px, has to be exactly longLists.rowHeight tall. */
+.long-list { box-sizing: border-box; }
+.long-list .row { flex: none; box-sizing: border-box; height: 54px; }

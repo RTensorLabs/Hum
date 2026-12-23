@@ -7,7 +7,8 @@ import fs from 'node:fs';
 const read = path => fs.readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const design = read('design/hum-mac-discover.html');
 const chrome = design.slice(design.indexOf('const P='), design.indexOf('/* ---------- demo catalogue'));
-const scripts = [chrome, ...['Icons.js', 'Hum.js', 'Providers.js'].map(name => read('Sources/' + name))];
+const titleWords = 'const songTitleWords = ' + read('../app/src/main/resources/song-title-words.json') + ';'; // As build.sh writes it.
+const scripts = [chrome, read('Sources/Icons.js'), read('Sources/Hum.js'), titleWords, read('Sources/SongMatching.js'), read('Sources/Providers.js')];
 const wait = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms));
 
 function element(id = '') {
@@ -246,7 +247,7 @@ test('songs match in every way the two services name them, as on Android', () =>
   app.run('globalThis').cases = JSON.parse(read('../app/src/test/resources/recording-match.json'));
   const wrong = app.run(`cases.map(([title, artist, durationMs, t, a, d, wanted]) => {
     const song = {title, artist, durationMs}, other = {title: t, artist: a, durationMs: d};
-    const found = ({null: "no", 0: "exact"})[matching.distance(song, other)] || "close";
+    const match = matching.closest(song, [other]), found = !match ? "no" : match.exact ? "exact" : "close";
     return found === wanted ? "" : found + " instead of " + wanted + ": " + title + " / " + t;
   }).filter(Boolean).join("\\n")`);
   assert.equal(wrong, '');
@@ -346,10 +347,172 @@ test('every song, of every genre, matches however YouTube labels it, and never a
       "a film": /from/i.test(title) || found(title + ' (From "Some Film")'), "any subtitle": found(title + " (Some Subtitle)")};
     const no = {live: found(title + " (Live)"), remix: !/remix/i.test(title) && found(title + " (Remix)"), acoustic: found(title + " (Acoustic)"), karaoke: found(title + " (Karaoke)"),
       slowed: found(title + " (Slowed + Reverb)"), language: found(title + " (Spanish Version)"), part: found(title + " (Part 2)"),
-      "another artist": found(title, "Somebody Else"), tribute: found(title, names[0] + " Tribute Band"), "another length": found(title, artist, durationMs + 15000),
+      "another artist": found(title, "Somebody Else"), tribute: found(title, names[0] + " Tribute Band"), "another length": found(title, artist, durationMs * 1.3),
       "another song": found("Something Different"), "another guest": found(title + " (feat. Somebody Else)")};
     return [...Object.entries(yes).filter(([, hit]) => !hit).map(([name]) => "missed " + name + ": " + title + " / " + artist),
       ...Object.entries(no).filter(([, hit]) => hit).map(([name]) => "wrongly took " + name + ": " + title + " / " + artist)];
   }).join("\\n")`);
   assert.equal(wrong, '');
+});
+
+const snapshot = (id, state) => `humUI.onlinePlayback({videoId: ${JSON.stringify(id)}, playing: false, ...${JSON.stringify(state)}})`;
+
+test('a doubtful recording plays only when no search finds a better one', async () => {
+  const cut = {id: 'yt:' + video(1), title: 'Track 1', artist: 'Band', durationMs: 215000};
+  let others = [recording(2)];
+  others[0].title = 'Track 1';
+  const app = page(({method}) => method === 'search-songs' ? {tracks: [cut]} : method === 'search-videos' ? {tracks: others} : {});
+  rows(app, 'spotify', [track(1)])(0);
+  await wait(20);
+  assert.equal(app.run('onlineNow.videoId'), video(2));
+  others = [];
+  const alone = page(({method}) => method === 'search-songs' ? {tracks: [cut]} : method === 'search-videos' ? {tracks: others} : {});
+  rows(alone, 'spotify', [track(1)])(0);
+  await wait(20);
+  assert.equal(alone.run('onlineNow.videoId'), video(1));
+});
+
+test('another recording is tried when YouTube refuses the one found', async () => {
+  const app = page(({method}) => method === 'search-songs'
+    ? {tracks: [1, 2, 3, 4].map(n => ({...recording(1), id: 'yt:' + video(n)}))} : {});
+  rows(app, 'spotify', [track(1)])(0);
+  await wait(20);
+  for (const n of [1, 2]) {
+    assert.equal(app.run('onlineNow.videoId'), video(n));
+    app.run(snapshot(video(n), {error: 'Private video', problem: 'PLAYER_REJECTED'}));
+    await wait(20);
+  }
+  assert.equal(app.run('onlineNow.videoId'), video(3));
+  app.run(snapshot(video(3), {error: 'Private video', problem: 'PLAYER_REJECTED'}));
+  await wait(20);
+  assert.equal(app.run('onlineNow.videoId'), video(3), 'three refusals are enough');
+  assert.equal(app.run('onlinePlayback.error'), 'Private video');
+});
+
+test('the song looked up ahead is searched once, and one YouTube lacks is not searched again at once', async () => {
+  const app = page(({method}) => method.startsWith('search') ? {tracks: []} : {});
+  await app.run(`Promise.allSettled([findRecording(${JSON.stringify(track(1))}), findRecording(${JSON.stringify(track(1))})])`);
+  const searches = app.posts.filter(post => post.method?.startsWith('search')).length;
+  assert.equal(searches, 2); // The song search and the video search.
+  await app.run(`findRecording(${JSON.stringify(track(1))}).catch(() => {})`);
+  assert.equal(app.posts.filter(post => post.method?.startsWith('search')).length, searches);
+});
+
+const appleMusic = () => {
+  const app = page(({method}) => method === 'search-songs' ? {tracks: [recording(1)]} : {}, {settings: {source: 'spotify', audioSource: 'appleMusic', autoplay: false}});
+  app.run('humUI.appleMusicStatus({authorized: true, subscribed: true})');
+  return app;
+};
+
+test('a song Apple Music cannot play is played from YouTube Music', async () => {
+  const app = appleMusic();
+  rows(app, 'youtube', [song(1), song(2)])(0);
+  await wait();
+  assert.equal(app.played().at(-1), 'playAppleMusic:' + video(1));
+  app.run(`humUI.appleMusicPlayback({videoId: ${JSON.stringify(video(9))}, error: "Too late"})`);
+  assert.equal(app.played().at(-1), 'playAppleMusic:' + video(1), 'news of an earlier song changes nothing');
+  app.run(`humUI.appleMusicPlayback({videoId: ${JSON.stringify(video(1))}, error: "Song not found on Apple Music."})`);
+  assert.equal(app.played().at(-1), 'playOnline:' + video(1));
+  assert.equal(app.run('playbackTimeline().seekAction'), 'seekOnline');
+});
+
+test('the last Apple Music song ends quietly and Play starts it again', async () => {
+  const app = appleMusic();
+  rows(app, 'youtube', [song(1)])(0);
+  await wait();
+  app.run(`humUI.appleMusicPlayback({videoId: ${JSON.stringify(video(1))}, playing: true, loading: false, duration: 200})`);
+  app.run(`humUI.appleMusicEnded({videoId: ${JSON.stringify(video(1))}})`);
+  await wait();
+  assert.doesNotMatch(app.run('$("nArtist").textContent'), /Loading/);
+  app.run('actions.toggle()');
+  await wait();
+  assert.deepEqual(app.played(), ['playAppleMusic:' + video(1), 'playAppleMusic:' + video(1)]);
+});
+
+test('Apple Music picks its recording by the same rules, or none', () => {
+  const app = page();
+  const pick = candidates => app.run(`humUI.pickRecording(${JSON.stringify({title: 'Track 1', artist: 'Band', durationMs: 200000})}, ${JSON.stringify(candidates)})`);
+  assert.equal(pick([{title: 'Track 1 (Live)', artist: 'Band', durationMs: 200000}, {title: 'Track 1', artist: 'Band', durationMs: 201000}]), 1);
+  assert.equal(pick([{title: 'Something Else', artist: 'Band', durationMs: 200000}]), -1);
+});
+
+test('radio still being found for an old queue does not keep the new one from getting its own', async () => {
+  let answer;
+  const app = page(({method, args}) => method !== 'radio' ? {}
+    : args.videoId === video(1) ? new Promise(resolve => { answer = () => resolve({tracks: [song(7)]}); }) : {tracks: [song(8)]});
+  rows(app, 'youtube', [song(1)])(0);
+  await wait();
+  rows(app, 'youtube', [song(2)])(0);
+  await wait(20);
+  assert.equal(app.run('onlineQueue.map(item => item.title).join()'), 'Song 2,Song 8');
+  answer();
+  await wait(20);
+  assert.equal(app.run('onlineQueue.map(item => item.title).join()'), 'Song 2,Song 8');
+});
+
+test('autoplay goes on after hundreds of songs', async () => {
+  const app = page(({method}) => method === 'radio' ? {tracks: [song(9)]} : {});
+  rows(app, 'youtube', [song(1)])(0);
+  await wait(20);
+  app.run('onlineQueue.length = 1; onlineQueue.unshift(...Array(300).fill(onlineQueue[0])); onlineIndex = 300; autoplay.tried.clear(); extendWithRadio(true)');
+  await wait(20);
+  assert.equal(app.run('onlineQueue.length'), 302);
+});
+
+test('the limit on skipped songs starts over when a song on this Mac plays', async () => {
+  const app = spotifyWithLocalCopy();
+  rows(app, 'spotify', [2, 3].map(track))(0);
+  await wait();
+  app.run('passing.count = 4; humUI.update({...state, currentID: "local-2", playing: true})');
+  assert.equal(app.run('passing.count'), 0);
+});
+
+test('nothing made from one YouTube account stays after Disconnect or Clear History', async () => {
+  const app = page(() => ({}), {settings: {source: 'youtube'}});
+  await wait();
+  const fill = 'personalRows.set("home", {sections: [], at: Date.now()}); historySeeds = Promise.resolve([])';
+  app.run(fill + '; setSettings({source: "local"})');
+  await app.run('accountAction("youtube", "disconnectProvider")');
+  assert.equal(app.run('personalRows.size + String(historySeeds)'), '0null');
+  app.run(fill + '; actions.clearHistory()');
+  assert.equal(app.run('personalRows.size + String(historySeeds)'), '0null');
+  assert.equal(app.posts.filter(post => post.action === 'clearAudioCache').length, 1);
+});
+
+test('Retry asks for the playlist page that did not arrive', async () => {
+  let fail = false;
+  const app = page(({method, args}) => {
+    if (method !== 'playlist-tracks') return {};
+    if (fail) throw new Error('offline');
+    return {tracks: [song(1 + args.page)], hasMore: true};
+  });
+  app.run(`openCollection(${JSON.stringify({id: 'PLmine', provider: 'youtube', kind: 'playlist', title: 'Mine'})})`);
+  await wait();
+  const more = () => app.run('loadCollection(collection, true)');
+  fail = true; await more(); fail = false; await more(); await more();
+  assert.deepEqual(app.posts.filter(post => post.method === 'playlist-tracks').map(post => post.args.page), [0, 1, 1, 2]);
+  assert.equal(app.run('collection.result.items.map(item => item.title).join()'), 'Song 1,Song 2,Song 3');
+});
+
+test('covers of songs on this Mac are addresses, never whole pictures in the page', () => {
+  const app = page();
+  const cover = artwork => app.run(`artContents({artwork: ${JSON.stringify(artwork)}})`);
+  assert.match(cover('hum-cover://art/' + 'a'.repeat(64)), /<img src="hum-cover:/);
+  for (const other of ['data:image/jpeg;base64,AAAA', 'hum-cover://art/../library.json', 'https://evil.com/a.jpg']) assert.doesNotMatch(cover(other), /<img/);
+});
+
+test('a list of thousands of songs puts only the rows near the window in the page', () => {
+  const app = page();
+  const load = count => app.run(`humUI.update({...state, tracks: Array.from({length: ${count}}, (_, n) => ({id: 't' + n, title: 'Song ' + n, artist: 'Band', album: 'Album', duration: 200}))})`);
+  load(50);
+  assert.equal(app.run('list([...tracks.keys()])').split('class="row').length - 1, 50);
+  load(5000);
+  const html = app.run('list([...tracks.keys()])');
+  assert.doesNotMatch(html, /class="row/);
+  assert.match(html, /height:280000px/);
+  app.run(`globalThis.long = {dataset: {list: String(longLists.onPage.length - 1)}, style: {}, getBoundingClientRect: () => ({top: -56 * 3000})};
+    $("page").querySelectorAll = () => [long]; $("scroll").getBoundingClientRect = () => ({top: 0, height: 560}); drawLongLists()`);
+  const drawn = [...app.run('long.innerHTML').matchAll(/<span class="n">(\d+)</g)].map(match => +match[1]);
+  assert(drawn.length < 100 && drawn[0] <= 2981 && drawn.at(-1) >= 3031, drawn[0] + '-' + drawn.at(-1));
+  assert.equal(app.run('long.style.paddingTop'), (drawn[0] - 1) * 56 + 'px');
 });

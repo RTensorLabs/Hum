@@ -176,12 +176,16 @@ final class OnlinePlayer {
         prefetched = nil
     }
 
+    func clearCache() { cache.removeAll() }
+
     func stop(notify: Bool = true) {
         clearItem()
+        if let videoID { cache.cancel(videoID) }
         cancelPrefetch()
         nextPrefetchID = nil
         videoID = nil
         error = nil
+        problem = nil
         wantsPlayback = false
         rejectedPaths.removeAll()
         resumeAt = nil
@@ -249,7 +253,7 @@ final class OnlinePlayer {
                 return
             }
             guard let stream = Self.stream(result) else {
-                self.fail("YouTube Music did not return a compatible audio stream.")
+                self.fail("YouTube Music did not return a compatible audio stream.", problem: "FORMAT_UNAVAILABLE")
                 return
             }
             self.prepare(stream)
