@@ -550,9 +550,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val spotifyEntry = entry.kind.startsWith("spotify_")
-                val page = if (spotifyEntry) spotify.collection(entry, offset) else null
-                val tracks = if (page != null) spotify.tracks(page) else youtube.collection(entry)
-                collectionOffset = page?.optInt("nextOffset", -1)?.takeIf { it > offset }
+                val tracks = if (spotifyEntry) {
+                    val page = spotify.collection(entry, offset)
+                    collectionOffset = page.optInt("nextOffset", -1).takeIf { it > offset }
+                    spotify.tracks(page)
+                } else {
+                    val (songs, more) = youtube.collection(entry, offset > 0)
+                    collectionOffset = if (more) offset + 1 else null
+                    songs
+                }
                 mutable.update { it.collectionPageLoaded(offset, tracks, collectionOffset != null) }
             }
             catch (e: CancellationException) {
@@ -795,7 +801,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     val songs = if (useSpotify) async {
                         try { spotify.search(query) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     } else null
-                    val found = youtube.searchAll(query)
+                    // YouTube can refuse a search (often on a VPN). What Spotify found is still shown.
+                    val found = try { youtube.searchAll(query) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        if (withTimeoutOrNull(SPOTIFY_ALONE_WAIT_MS) { songs?.await() }.let { it == null || it.tracks.isEmpty() && it.playlists.isEmpty() }) throw e
+                        labs.rtensor.music.data.SearchResults(emptyList())
+                    }
                     val early = songs?.let { withTimeoutOrNull(SPOTIFY_SEARCH_WAIT_MS) { it.await() } }
                     mutable.update { it.copy(results = if (early == null) found.tracks else SpotifyRecommendations.mergeSearch(early.tracks, found.tracks),
                         playlistResults = early?.playlists.orEmpty() + found.playlists, searching = false) }
@@ -825,7 +835,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         reconnects = 0
-        val ordered = queue.filterNot(library::isRemoved).take(100).let { if (it.any { t -> t.libraryKey() == track.libraryKey() }) it else listOf(track) + it.take(99) }
+        val ordered = queue.filterNot(library::isRemoved).let { queueAround(it, track) }.let { if (it.any { t -> t.libraryKey() == track.libraryKey() }) it else listOf(track) + it.take(99) }
         suppressedHistoryKey = null
         val selectedIndex = ordered.indexOfFirst { it === track }.takeIf { it >= 0 }
             ?: ordered.indexOfFirst { it.libraryKey() == track.libraryKey() }.coerceAtLeast(0)
@@ -1076,6 +1086,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         /** How long search holds YouTube's results for Spotify's to join them in order. */
         const val SPOTIFY_SEARCH_WAIT_MS = 5_000L
+        /** When YouTube refuses the search, Spotify's results are all there is, so they may take longer. */
+        const val SPOTIFY_ALONE_WAIT_MS = 20_000L
         const val MASTERS_ACCESS_LOST = "Music can no longer read the chosen folder, so its recordings are not used. Choose the folder again."
     }
 
@@ -1315,4 +1327,12 @@ internal fun playbackErrorMessage(error: PlaybackException): String = when (erro
     5 -> "The audio output rejected this format."
     6 -> "This audio is protected and cannot be played here."
     else -> "Playback stopped. Check your connection and tap Retry to refresh the audio link."
+}
+
+/** The player holds 100 songs. From a longer list it takes the part around the song that was tapped, not always the first 100. */
+internal fun queueAround(queue: List<Track>, track: Track, limit: Int = 100): List<Track> {
+    if (queue.size <= limit) return queue
+    val at = queue.indexOfFirst { it === track }.takeIf { it >= 0 } ?: queue.indexOfFirst { it.libraryKey() == track.libraryKey() }.coerceAtLeast(0)
+    val start = if (at < limit) 0 else (at - 10).coerceAtMost(queue.size - limit)
+    return queue.subList(start, start + limit)
 }

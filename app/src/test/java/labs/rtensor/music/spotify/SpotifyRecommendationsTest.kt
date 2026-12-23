@@ -126,10 +126,30 @@ class SpotifyRecommendationsTest {
         val wrong = (0 until cases.length()).map(cases::getJSONArray).mapNotNull { c ->
             val song = SpotifyItem(first.id, "track", c.getString(0), c.getString(1), "", c.getLong(2))
             val other = youtube.copy(title = c.getString(3), artist = c.getString(4), durationMs = c.getLong(5))
-            val found = when { SpotifyRecordingMatch.matches(song, other) -> "exact"; SpotifyRecordingMatch.near(song, other) -> "near"; else -> "no" }
+            val found = when { SpotifyRecordingMatch.matches(song, other) -> "exact"; SpotifyRecordingMatch.best(song, listOf(other)) != null -> "close"; else -> "no" }
             if (found == c.getString(6)) null else "$found instead of $c"
         }
         assertEquals("", wrong.joinToString("\n"))
+    }
+    /** The same checks as the Mac's page.test.mjs. */
+    @Test fun everySongOfEveryGenreMatchesHoweverYouTubeLabelsItAndNeverAnotherVersion() {
+        val songs = org.json.JSONArray(checkNotNull(javaClass.getResource("/spotify-songs.json")).readText())
+        val wrong = (0 until songs.length()).map(songs::getJSONArray).flatMap { row ->
+            val title = row.getString(0); val artist = row.getString(1); val ms = row.getLong(2); val names = artist.split(", ")
+            val song = SpotifyItem(first.id, "track", title, artist, "", ms)
+            fun found(t: String, a: String = artist, length: Long = ms) = SpotifyRecordingMatch.best(song, listOf(youtube.copy(title = t, artist = a, durationMs = length))) != null
+            val yes = listOf("itself" to found(title), "rounded" to found(title, length = (ms + 999) / 1000 * 1000), "capitals" to found(title.uppercase()),
+                "official audio" to found("$title (Official Audio)"), "video" to found("${names[0]} - $title (Official Music Video)", names[0]),
+                "first artist" to found(title, names[0]), "&" to found(title, names.joinToString(" & ")), "topic" to found(title, names[0] + " - Topic"),
+                "remaster" to found("$title (Remastered)"), "explicit" to found("$title (Explicit)"), "album version" to found("$title (Album Version)"),
+                "a film" to ("from" in title.lowercase() || found("$title (From \"Some Film\")")), "any subtitle" to found("$title (Some Subtitle)"))
+            val no = listOf("live" to found("$title (Live)"), "remix" to ("remix" !in title.lowercase() && found("$title (Remix)")), "acoustic" to found("$title (Acoustic)"),
+                "karaoke" to found("$title (Karaoke)"), "slowed" to found("$title (Slowed + Reverb)"), "language" to found("$title (Spanish Version)"), "part" to found("$title (Part 2)"),
+                "another artist" to found(title, "Somebody Else"), "tribute" to found(title, names[0] + " Tribute Band"), "another length" to found(title, length = ms + 15_000),
+                "another song" to found("Something Different"), "another guest" to found("$title (feat. Somebody Else)"))
+            yes.filter { !it.second }.map { "missed ${it.first}: $title / $artist" } + no.filter { it.second }.map { "wrongly took ${it.first}: $title / $artist" }
+        }
+        assertTrue(songs.length() > 100); assertEquals("", wrong.joinToString("\n"))
     }
     @Test fun anExactRecordingComesBeforeANearOneAndAShorterSearchHelpsWhenNothingIsFound() = runBlocking {
         val song = first.copy(title = "Afterimage - 2011 Remaster")
@@ -141,8 +161,13 @@ class SpotifyRecommendationsTest {
         assertEquals(near.id, matcher.match(song.copy(id = "Z".repeat(22)))?.id)
         assertEquals(listOf("Afterimage - 2011 Remaster ${song.artist}", "Afterimage ${song.artist.substringBefore(", ")}"), queries)
     }
+    @Test fun aSongThatIsOnlyAVideoOnYouTubeStillPlays() = runBlocking {
+        val matcher = SpotifyTrackMatcher(context, { emptyList() }, videos = { listOf(youtube.copy(title = "Someone - ${first.title}", artist = "A Fan"),
+            youtube.copy(title = "${first.artist.substringBefore(", ")} - ${first.title} (Official Music Video)")) })
+        assertEquals(youtube.id, matcher.match(first.copy(id = "Y".repeat(22)))?.id)
+    }
     @Test fun aFilmCreditInTheTitleDoesNotHideTheSameRecording() {
-        fun same(a: String, b: String, ms: Long = 316_000) = SpotifyRecordingMatch.matches(a, "Sachin-Jigar, Ed Sheeran", 315_000, b, "Sachin-Jigar", ms)
+        fun same(a: String, b: String, ms: Long = 316_000) = SpotifyRecordingMatch.matches(first.copy(title = a, artist = "Sachin-Jigar, Ed Sheeran", durationMs = 315_000), youtube.copy(title = b, artist = "Sachin-Jigar", durationMs = ms))
         assertTrue(same("Tu Mil Jaaye (From \"KING\")", "Tu Mil Jaaye"))
         assertTrue(same("Tujhko - From “Cocktail 2”", "Tujhko (From \"Cocktail 2\")"))
         assertTrue(same("Chann (Ranjha Jogiya [From \"Udta Teer\"])", "Chann (Ranjha Jogiya)"))

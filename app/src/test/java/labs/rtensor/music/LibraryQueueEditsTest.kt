@@ -100,4 +100,12 @@ class LibraryQueueEditsTest {
             assertNull(player.currentMediaItem); assertFalse(player.playWhenReady)
         } finally { unblock.countDown(); player.release() }
     }
+
+    @Test fun aSongFarDownALongListPlaysWithItsNeighbours() {
+        val songs = (0 until 250).map { labs.rtensor.music.data.Track("yt:" + "%011d".format(it), "Song $it", "Band", "https://music.youtube.com/watch?v=" + "%011d".format(it)) }
+        assertEquals(songs.take(100), queueAround(songs, songs[40]))
+        assertEquals(songs.subList(140, 240), queueAround(songs, songs[150]))
+        assertEquals(songs.subList(150, 250), queueAround(songs, songs[249]))
+        assertEquals(songs.take(3), queueAround(songs.take(3), songs[2]))
+    }
 }

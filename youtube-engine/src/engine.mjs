@@ -178,7 +178,7 @@ async function tube() {
   return tubePromise;
 }
 
-async function search(api, query) {
+async function search(api, query, type = 'song') {
   const url = (() => { try { return new URL(query); } catch { return null; } })();
   if (url) {
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || !['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be', 'www.youtube-nocookie.com'].includes(url.hostname)) throw failure('LINK', 'Choose a valid YouTube link.');
@@ -192,7 +192,7 @@ async function search(api, query) {
     if (list && /^[A-Za-z0-9_-]{10,100}$/.test(list)) return (await api.music.getPlaylist(list)).contents?.map(track).filter(Boolean) || [];
     throw failure('LINK', 'Choose a YouTube video or playlist link.');
   }
-  const result = await api.music.search(query, { type: 'song' });
+  const result = await api.music.search(query, { type });
   return (result.contents || []).flatMap(s => s.contents || [s]).map(track).filter(Boolean);
 }
 /** Playlists matching the query. Optional: when YouTube refuses this search the songs still come back. */
@@ -480,6 +480,7 @@ function sharedResolve(api, id, forceProof, rejectedPaths, requiredFormat, prefe
 const libraryActions = createLibraryActions();
 const homeCursors = new Set();
 const browsePages = new Map();
+const playlistPages = new Map();
 globalThis.musicCancelSuggestions = id => {
   if (desiredSuggestions?.id === id) desiredSuggestions = null;
   transportFetch.cancel('suggestions:' + id);
@@ -503,6 +504,7 @@ globalThis.musicCall = async (id, method, args) => {
         const [tracks, playlists] = await Promise.all([search(api, args.query), asLink ? [] : searchPlaylists(api, args.query)]);
         result = { tracks, playlists }; break;
       }
+      case 'search-videos': result = { tracks: await search(api, String(args.query), 'video') }; break;
       case 'resolve': {
         const rejected = Array.isArray(args.rejectedPaths) ? [...new Set(args.rejectedPaths.filter(p => PLAYBACK_PATHS.includes(p)))].sort() : [];
         const required = args.requiredFormat || null;
@@ -601,8 +603,16 @@ globalThis.musicCall = async (id, method, args) => {
         result = { sections: sections({ sections: page?.contents || [] }), hasMore: false }; break;
       }
       case 'collection': {
-        const page = args.kind === 'album' ? await api.music.getAlbum(args.id) : await api.music.getPlaylist(args.id);
-        result = { tracks: (page.contents || []).map(track).filter(Boolean) }; break;
+        if (args.kind === 'album') { result = { tracks: ((await api.music.getAlbum(args.id)).contents || []).map(track).filter(Boolean), hasMore: false }; break; }
+        // YouTube Music sends a playlist about 100 songs at a time.
+        const key = String(args.id), previous = playlistPages.get(key);
+        if (args.more && !previous) throw failure('PLAYLIST_CURSOR', 'Reopen the playlist before loading more.');
+        if (args.more && !previous.has_continuation) { result = { tracks: [], hasMore: false }; break; }
+        const page = args.more ? await previous.getContinuation() : await api.music.getPlaylist(key);
+        playlistPages.delete(key); playlistPages.set(key, page);
+        if (playlistPages.size > 12) playlistPages.delete(playlistPages.keys().next().value);
+        const tracks = (page.contents || []).map(track).filter(Boolean);
+        result = { tracks, hasMore: !!page.has_continuation && tracks.length > 0 }; break;
       }
       default: throw failure('OPERATION', 'Unsupported YouTube operation.');
     }

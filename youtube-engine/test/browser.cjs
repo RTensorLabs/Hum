@@ -150,7 +150,8 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     assert.equal(audio.contentLength, 1024);
     assert(await page.evaluate(() => window.__events.some(e => e.type === 'metadata' && e.artist === 'Test artist')));
     assert(calls.some(c => c.path.endsWith('/player') && c.body.playbackContext.contentPlaybackContext.signatureTimestamp === 12345));
-    playerMode = 'preferAac'; assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw'})).mimeType, 'audio/mp4');
+    // At a clearly higher bitrate Opus is the better rendition (audio-formats.mjs).
+    playerMode = 'preferAac'; assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw'})).mimeType, 'audio/webm');
     playerMode = 'noLength'; assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw'})).contentLength, 1024);
     playerMode = 'cipher';
     const ciphered = await rpc('resolve', { videoId: 'jNQXAC9IVRw' });
@@ -191,6 +192,10 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     const members = await rpc('playlist-tracks', { id: 'PLowned' });
     assert.deepEqual(members.tracks?.map(t => t.playlistItemId), ['FIRST_OCCURRENCE', 'SECOND_OCCURRENCE'], JSON.stringify(members));
     assert.equal(members.hasMore, true);
+    const opened = await rpc('collection', { id: 'PLowned', kind: 'playlist' });
+    assert.equal(opened.tracks.length, 2); assert.equal(opened.hasMore, true, 'a long playlist says more songs follow');
+    const openedNext = await rpc('collection', { id: 'PLowned', kind: 'playlist', more: true });
+    assert(openedNext.tracks.length >= 1); assert.equal(openedNext.hasMore, false);
     const followingMembers = await rpc('playlist-tracks', { id: 'PLowned', more: true });
     assert.deepEqual(followingMembers.tracks?.map(t => t.playlistItemId), ['THIRD_OCCURRENCE'], JSON.stringify(followingMembers));
     assert.equal(followingMembers.hasMore, false);
@@ -226,9 +231,10 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     homePaging = 'repeat'; await rpc('home');
     assert.equal((await rpc('home', { more: true })).error?.code, 'FEED_CONTINUATION');
     homePaging = 'unsupported'; await rpc('home');
-    assert.equal((await rpc('home', { more: true })).error?.code, 'BROWSE_RESPONSE');
-    homePaging = 'paged';
-    assert.equal((await rpc('home', { more: true })).sections[0].title, 'Second batch', 'Retry keeps the failed continuation instead of reloading Home');
+    const ended = await rpc('home', { more: true });
+    assert.deepEqual(ended.sections, []); assert.equal(ended.hasMore, false, 'A next page without content is the end of the feed, not a failure');
+    homePaging = 'paged'; await rpc('home');
+    assert.equal((await rpc('home', { more: true })).sections[0].title, 'Second batch');
     homePaging = 'off'; await rpc('home');
 
     assert(calls.some(c => c.path.endsWith('/player') && c.host === 'www.youtube.com'), 'Playback requests keep their current origin');
@@ -254,8 +260,8 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     const guestStart = calls.length, guestProofs = proofCalls.length;
     const proofFree = await rpc('resolve', { videoId: 'zAiIgYOH4Ys', forceProof: true });
     assert(proofFree.url, JSON.stringify(proofFree)); assert(!new URL(proofFree.url).searchParams.has('pot'));
-    // The remembered attested path is retried once; its rejection must not stop playback.
-    assert(proofCalls.length - guestProofs <= 1);
+    // Signed in, each account client may ask for a proof once; the rejections must not stop playback.
+    assert(proofCalls.length - guestProofs <= 2);
     const vision = calls.slice(guestStart).find(c => c.path.endsWith('/player'));
     // NewPipe's profile first: the current visionOS app with its own visitor and native agent.
     const visitorCall = calls.find(c => c.path === '/youtubei/v1/visitor_id');
@@ -268,7 +274,7 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     assert.match(proofFree.headers['User-Agent'], /^com\.google\.visionos\.youtube\//); assert(!proofFree.headers.Origin);
     const nextSong = calls.length;
     assert((await rpc('resolve', { videoId: 'bbbbbbbbbbb' })).url);
-    assert.deepEqual(calls.slice(nextSong).filter(c => c.path.endsWith('/player')).map(c => c.body.context.client.clientName), ['VISIONOS'], 'The working path is remembered');
+    assert.deepEqual(calls.slice(nextSong).filter(c => c.path.endsWith('/player')).map(c => c.body.context.client.clientName), ['WEB_REMIX', 'WEB', 'VISIONOS'], 'Signed in, the account routes are tried before the first guest route');
     // The current app declined: Metrolist's visionOS 0.1 profile on the music player endpoint.
     guestPlayable = 'music';
     const musicStart = calls.length;

@@ -14,7 +14,9 @@ import labs.rtensor.music.data.Track
 import org.json.JSONObject
 
 internal class SpotifyTrackMatcher(context: Context, private val search: suspend (String) -> List<Track>,
-    private val now: () -> Long = System::currentTimeMillis) {
+    private val now: () -> Long = System::currentTimeMillis,
+    /** Some songs are on YouTube only as the artist's own video. */
+    private val videos: suspend (String) -> List<Track> = { emptyList() }) {
     private val prefs = context.getSharedPreferences("spotify_recording_matches_v1", Context.MODE_PRIVATE)
     private val slots = Semaphore(3)
     private val locks = Array(16) { Mutex() }
@@ -25,9 +27,9 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
             if (track != null && track.source == Source.YOUTUBE && SpotifyRecordingMatch.best(item, listOf(track)) != null) return@withLock track.copy(spotifyId = item.id)
         }
         slots.withPermit {
-            suspend fun find(query: String) = SpotifyRecordingMatch.best(item, search(query).filter { it.source == Source.YOUTUBE })
+            suspend fun find(query: String, search: suspend (String) -> List<Track> = this.search) = SpotifyRecordingMatch.best(item, search(query).filter { it.source == Source.YOUTUBE })
             val full = "${item.title} ${item.artist}".trim(); val plain = SpotifyRecordingMatch.plainQuery(item)
-            val found = (find(full) ?: if (plain == full) null else find(plain))?.copy(spotifyId = item.id)
+            val found = (find(full) ?: (if (plain == full) null else find(plain)) ?: find(plain, videos))?.copy(spotifyId = item.id)
             if (found != null) {
                 // Cache catalogue matches, never expiring media URLs or account credentials.
                 if (prefs.all.size >= 256 && !prefs.contains(item.id)) {
@@ -54,7 +56,7 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
         fun pending(track: Track) = SpotifyItem.ID.matches(track.spotifyId) && track.id == "spotify:${track.spotifyId}"
         @Volatile private var shared: SpotifyTrackMatcher? = null
         fun get(context: Context): SpotifyTrackMatcher = shared ?: synchronized(this) {
-            shared ?: SpotifyTrackMatcher(context.applicationContext, labs.rtensor.music.data.YouTubeSource(context.applicationContext)::search).also { shared = it }
+            shared ?: labs.rtensor.music.data.YouTubeSource(context.applicationContext).let { SpotifyTrackMatcher(context.applicationContext, it::search, videos = it::videos) }.also { shared = it }
         }
     }
 }

@@ -112,7 +112,7 @@ internal class SpotifyRecommendations(context: Context,
         if (seed.source == Source.LOCAL) return emptyList()
         val id = seed.spotifyId.takeIf(SpotifyItem.ID::matches) ?: run {
             val results = items(fetch("search", JSONObject().put("query", "${seed.title} ${seed.artist}".take(400))).getJSONArray("items"))
-            (results.firstOrNull { SpotifyRecordingMatch.matches(it, seed) } ?: results.firstOrNull { SpotifyRecordingMatch.near(it, seed) })?.id ?: throw SpotifyCatalogueException("NO_RADIO")
+            (results.firstOrNull { SpotifyRecordingMatch.matches(it, seed) } ?: results.firstOrNull { SpotifyRecordingMatch.best(it, listOf(seed)) != null })?.id ?: throw SpotifyCatalogueException("NO_RADIO")
         }
         val ignored = exclude.toSet()
         return items(fetch("radio", JSONObject().put("id", id)).getJSONArray("items"))
