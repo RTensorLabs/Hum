@@ -8,7 +8,7 @@ class Downloads private constructor(context: Context) {
     val store = DownloadStore(java.io.File(context.filesDir, "downloads"))
     private val youtube = YouTubeSource(context)
     @Volatile var onChange: () -> Unit = {}
-    val manager = DownloadManager(store, { track, forceProof -> youtube.resolve(track, forceProof = forceProof) }, onChange = { onChange() })
+    val manager = DownloadManager(store, { track, forceProof -> youtube.resolve(labs.rtensor.music.spotify.SpotifyTrackMatcher.get(context).resolve(track), forceProof = forceProof) }, onChange = { onChange() })
 
     /** The saved file for [track], or null when it must be streamed. */
     fun offlineUri(track: Track): Uri? = store.file(track)?.let(Uri::fromFile)

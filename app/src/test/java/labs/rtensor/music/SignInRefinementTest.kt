@@ -187,4 +187,16 @@ class SignInRefinementTest {
         assertEquals("{\"cookie\":\"synthetic\"}", store.load())
         store.clear()
     }
+
+    @Test fun aSessionThatCannotBeReadJustNowIsKeptAndADamagedOneIsRemoved() {
+        val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
+        // A key the KeyStore hands out but cannot use at this moment.
+        val unusable = object : SecretKey { override fun getAlgorithm() = "AES"; override fun getFormat() = null; override fun getEncoded() = null }
+        var now: SecretKey = key
+        val store = AccountSession(context, "keystore_use_test") { now }
+        store.save("{\"cookie\":\"synthetic\"}")
+        now = unusable; assertNull(store.load()); assertTrue(store.isStored())
+        now = key; assertEquals("{\"cookie\":\"synthetic\"}", store.load())
+        now = SecretKeySpec(ByteArray(32) { 9 }, "AES"); assertNull(store.load()); assertFalse("sealed with a key that is gone", store.isStored())
+    }
 }

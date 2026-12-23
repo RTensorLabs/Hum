@@ -30,6 +30,9 @@ internal class AppleWebLoginActivity : ComponentActivity() {
     private val popups = mutableListOf<WebView>()
     @Volatile private var observedDeveloper: String? = null
     private var message by mutableStateOf("Sign in on Apple’s page. Your subscription authorizes AAC stereo playback.")
+    private val http by lazy { AppleHttp() }
+    /** Sign-ins Apple already turned down; only Connect asks about them again. */
+    private val refused = mutableSetOf<Pair<String, String>>()
     private var busy by mutableStateOf(false)
     private var confirmation: Job? = null
     private var polling: Job? = null
@@ -140,9 +143,11 @@ internal class AppleWebLoginActivity : ComponentActivity() {
                 val developer = json.optString("developerToken").takeIf { AppleOrigins.jwtIsCurrent(it) } ?: observedDeveloper
                 val token = user ?: json.optString("musicUserToken").takeIf { it.length in 8..16384 && it != "undefined" }
                 if (developer == null || token == null) { if (manual) message = "Finish signing in on Apple’s page, then tap Connect."; return@launch }
+                if (!manual && developer to token in refused) return@launch
+                refused += developer to token
                 busy = true; message = "Verifying your Apple Music account…"
                 val credentials = AppleCredentials.parse(JSONObject().put("developerToken", developer).put("musicUserToken", token))
-                val region = AppleHttp().storefront(credentials)
+                val region = http.storefront(credentials)
                 setResult(RESULT_OK, Intent().putExtra(SESSION, AppleCredentials(developer, token, storefront = region).json().toString())
                     .putExtra(TICKET, intent.getLongExtra(TICKET, -1)))
                 finish()

@@ -71,4 +71,13 @@ class DownloadStoreTest {
         assertEquals("m4a", DownloadStore.extensionFor("audio/mp4"))
         assertEquals("m4a", DownloadStore.extensionFor(null))
     }
+
+    @Test fun partsOfCancelledDownloadsDoNotStayOnThePhone() {
+        val dir = folder.newFolder("dl")
+        val store = DownloadStore(dir); save(store, track("kept"))
+        store.partFile(track("cut-off")).writeBytes(ByteArray(10))
+        assertTrue(DownloadStore(dir).has(track("kept"))); assertFalse(store.partFile(track("cut-off")).exists())
+        store.partFile(track("cancelled")).writeBytes(ByteArray(10)); store.clear()
+        assertEquals(listOf("index.json"), dir.list()!!.toList())
+    }
 }

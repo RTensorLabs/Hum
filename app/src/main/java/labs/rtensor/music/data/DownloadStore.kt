@@ -20,6 +20,9 @@ data class DownloadedSong(val track: Track, val fileName: String, val bytes: Lon
 class DownloadStore(private val directory: File) {
     private val index = File(directory, "index.json")
     @Volatile private var songs: Map<String, DownloadedSong> = load()
+    init { removeUnfinished() }
+    /** Parts of downloads that were cancelled or cut off when the app was closed; a download never continues one. */
+    private fun removeUnfinished() { directory.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() } }
 
     val all: List<DownloadedSong> get() = songs.values.sortedByDescending { it.savedAt }
     val keys: Set<String> get() = songs.keys
@@ -46,6 +49,7 @@ class DownloadStore(private val directory: File) {
 
     @Synchronized fun clear() {
         songs.values.forEach { File(directory, it.fileName).delete() }
+        removeUnfinished()
         songs = emptyMap(); persist()
     }
 

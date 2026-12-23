@@ -20,9 +20,9 @@ class YouTubeSource(context: Context) {
         val playlists = data.optJSONArray("playlists")
         return SearchResults(tracks(data), playlists?.let { list -> (0 until list.length()).map { FeedEntry.parse(list.getJSONObject(it)) } }.orEmpty())
     }
-    /** An album, or one page of a playlist and whether more of it follows. */
-    suspend fun collection(entry: FeedEntry, more: Boolean = false): Pair<List<Track>, Boolean> =
-        runtime.call("collection", JSONObject().put("id", entry.browseId).put("kind", entry.kind).put("more", more)).let { tracks(it) to it.optBoolean("hasMore") }
+    /** An album, or a [page] of a playlist (counted from 0) and whether more of it follows. */
+    suspend fun collection(entry: FeedEntry, page: Int = 0): Pair<List<Track>, Boolean> =
+        runtime.call("collection", JSONObject().put("id", entry.browseId).put("kind", entry.kind).put("page", page)).let { tracks(it) to it.optBoolean("hasMore") }
     suspend fun home(more: Boolean = false, filter: String? = null): HomeFeed {
         return feed(runtime.call("home", JSONObject().put("more", more).put("filter", filter)))
     }
@@ -68,8 +68,7 @@ class YouTubeSource(context: Context) {
 
     /** Tells YouTube Music a song is playing (and how far in), so it joins the account's history and "Listen again". */
     suspend fun reportPlayback(videoId: String, seconds: Double = 0.0) {
-        val reported = runtime.call("report-playback", JSONObject().put("videoId", videoId).put("seconds", seconds)).optBoolean("reported")
-        android.util.Log.d("Hum", "YouTube history report $videoId at ${seconds.toInt()}s: ${if (reported) "sent" else "skipped, signed out"}")
+        runtime.call("report-playback", JSONObject().put("videoId", videoId).put("seconds", seconds))
     }
 
     suspend fun confirmPlayback(videoId: String, path: String) {

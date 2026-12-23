@@ -27,7 +27,12 @@ class AccountSession(context: Context, prefsName: String = "youtube_account", pr
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
             String(cipher.doFinal(bytes.copyOfRange(13, bytes.size)), Charsets.UTF_8)
-        } catch (_: Exception) { clear(); null }
+        } catch (e: Exception) {
+            // Only what can never be opened again is removed: damaged text, or a seal made with a key that is gone.
+            // Anything else is the KeyStore failing for now, and must not sign anyone out.
+            if (e is IllegalArgumentException || e is javax.crypto.AEADBadTagException || e is android.security.keystore.KeyPermanentlyInvalidatedException) clear()
+            null
+        }
     }
     @Synchronized fun save(credentials: String) {
         require(credentials.length in 2..32_768)

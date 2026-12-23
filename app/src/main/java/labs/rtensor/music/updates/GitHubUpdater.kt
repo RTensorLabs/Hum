@@ -109,6 +109,14 @@ class GitHubUpdater(private val context: Context) {
             Regex("^([A-Fa-f0-9]{64})\\s+\\*?([A-Za-z0-9._-]+)$").matchEntire(it.trim())
         }.firstOrNull { it.groupValues[2] == name }?.groupValues?.get(1)?.lowercase()
 
+        /** The downloaded package has done its work once a newer version than the one that downloaded it is running. */
+        fun removeInstalled(context: Context) { runCatching {
+            val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+            if (prefs.getLong("version", 0) == BuildConfig.VERSION_CODE.toLong()) return
+            File(context.cacheDir, "updates").deleteRecursively()
+            prefs.edit().putLong("version", BuildConfig.VERSION_CODE.toLong()).apply()
+        } }
+
         private val APK_NAMES = listOf("Hum.apk", "music-debug.apk", "music-release.apk")
 
         fun selectRelease(releases: JSONArray, installed: String): AppRelease? {

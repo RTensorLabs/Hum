@@ -20,16 +20,16 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
     private val prefs = context.getSharedPreferences("spotify_recording_matches_v1", Context.MODE_PRIVATE)
     private val slots = Semaphore(3)
     private val locks = Array(16) { Mutex() }
+    /** Videos YouTube refused to play, by song, until the app restarts. */
+    private val refused = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
     suspend fun match(item: SpotifyItem): Track? = locks[(item.id.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
+        val unwanted = refused[item.id].orEmpty()
         val cached = runCatching { JSONObject(prefs.getString(item.id, null) ?: return@runCatching null) }.getOrNull()
-        if (cached != null && now() - cached.optLong("time") in 0..TTL) {
-            val track = runCatching { Track.fromJson(cached.getJSONObject("track")) }.getOrNull()
-            if (track != null && track.source == Source.YOUTUBE && SpotifyRecordingMatch.best(item, listOf(track)) != null) return@withLock track.copy(spotifyId = item.id)
-        }
+        val before = cached?.let { runCatching { Track.fromJson(it.getJSONObject("track")) }.getOrNull() }
+        if (cached != null && now() - cached.optLong("time") in 0..TTL && before != null && before.source == Source.YOUTUBE && before.id !in unwanted &&
+            SpotifyRecordingMatch.best(item, listOf(before)) != null) return@withLock before.copy(spotifyId = item.id)
         slots.withPermit {
-            suspend fun find(query: String, search: suspend (String) -> List<Track> = this.search) = SpotifyRecordingMatch.best(item, search(query).filter { it.source == Source.YOUTUBE })
-            val full = "${item.title} ${item.artist}".trim(); val plain = SpotifyRecordingMatch.plainQuery(item)
-            val found = (find(full) ?: (if (plain == full) null else find(plain)) ?: find(plain, videos))?.copy(spotifyId = item.id)
+            val found = find(item, unwanted)?.copy(spotifyId = item.id)
             if (found != null) {
                 // Cache catalogue matches, never expiring media URLs or account credentials.
                 if (prefs.all.size >= 256 && !prefs.contains(item.id)) {
@@ -40,6 +40,26 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
             }
             found
         }
+    }
+    /** Searches until a recording leaves no doubt; a doubtful one is only played when no search finds better. */
+    private suspend fun find(item: SpotifyItem, unwanted: Set<String>): Track? {
+        val full = "${item.title} ${item.artist}".trim(); val plain = SpotifyRecordingMatch.plainQuery(item)
+        val searches = listOfNotNull<suspend () -> List<Track>>({ search(full) }, if (plain == full) null else ({ search(plain) }), { videos(plain) })
+        val seen = mutableListOf<Track>(); var closest: SpotifyRecordingMatch.Match? = null
+        for (next in searches) {
+            val results = try { next() } catch (e: CancellationException) { throw e } catch (e: Exception) { if (closest == null) throw e else break }
+            seen += results.filter { it.source == Source.YOUTUBE && it.id !in unwanted }
+            closest = SpotifyRecordingMatch.closest(item, seen)
+            if (closest?.sure == true) break
+        }
+        return closest?.track
+    }
+    /** YouTube would not play [match]. Returns whether it is worth looking for another recording of the song. */
+    fun refuse(match: Track): Boolean {
+        if (!SpotifyItem.ID.matches(match.spotifyId) || pending(match)) return false
+        val all = refused.merge(match.spotifyId, setOf(match.id)) { a, b -> a + b }.orEmpty()
+        prefs.edit().remove(match.spotifyId).apply()
+        return all.size < MOST_REFUSED
     }
     suspend fun matches(items: List<SpotifyItem>): List<Track> = coroutineScope {
         items.filter { it.kind == "track" }.distinctBy { it.id }.take(40).map { item -> async {
@@ -52,6 +72,7 @@ internal class SpotifyTrackMatcher(context: Context, private val search: suspend
             ?: throw labs.rtensor.music.data.SourceException("SPOTIFY_MATCH", "No verified audio match for this Spotify recording. Search for the song to choose a version.")
     }
     companion object {
+        private const val MOST_REFUSED = 3
         private const val TTL = 7 * 24 * 60 * 60 * 1000L
         fun pending(track: Track) = SpotifyItem.ID.matches(track.spotifyId) && track.id == "spotify:${track.spotifyId}"
         @Volatile private var shared: SpotifyTrackMatcher? = null

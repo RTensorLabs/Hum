@@ -145,7 +145,7 @@ class SpotifyRecommendationsTest {
                 "a film" to ("from" in title.lowercase() || found("$title (From \"Some Film\")")), "any subtitle" to found("$title (Some Subtitle)"))
             val no = listOf("live" to found("$title (Live)"), "remix" to ("remix" !in title.lowercase() && found("$title (Remix)")), "acoustic" to found("$title (Acoustic)"),
                 "karaoke" to found("$title (Karaoke)"), "slowed" to found("$title (Slowed + Reverb)"), "language" to found("$title (Spanish Version)"), "part" to found("$title (Part 2)"),
-                "another artist" to found(title, "Somebody Else"), "tribute" to found(title, names[0] + " Tribute Band"), "another length" to found(title, length = ms + 15_000),
+                "another artist" to found(title, "Somebody Else"), "tribute" to found(title, names[0] + " Tribute Band"), "another length" to found(title, length = ms * 13 / 10),
                 "another song" to found("Something Different"), "another guest" to found("$title (feat. Somebody Else)"))
             yes.filter { !it.second }.map { "missed ${it.first}: $title / $artist" } + no.filter { it.second }.map { "wrongly took ${it.first}: $title / $artist" }
         }
@@ -224,5 +224,27 @@ class SpotifyRecommendationsTest {
             assertFalse(url, SpotifyWebRuntime.playerOrigin(url)); assertFalse(url, SpotifyWebRuntime.navigationAllowed(Uri.parse(url)))
         }
         assertFalse(SpotifyCatalogueException("cookie=PRIVATE").message!!.contains("PRIVATE"))
+    }
+
+    @Test fun aDoubtfulRecordingIsOnlyPlayedWhenNoSearchFindsBetter() = runBlocking {
+        val song = first.copy(id = "X".repeat(22), title = "Afterimage")
+        val doubtful = youtube.copy(id = "yt:CCCCCCCCCCC", title = "Afterimage (Some Subtitle)"); val longer = youtube.copy(id = "yt:DDDDDDDDDDD", title = "Afterimage", durationMs = song.durationMs * 6 / 5)
+        suspend fun found(songs: List<Track>, videos: List<Track>) = SpotifyTrackMatcher(context, { songs }, videos = { videos }).also { context.getSharedPreferences("spotify_recording_matches_v1", Context.MODE_PRIVATE).edit().clear().commit() }.match(song)?.id
+        assertEquals(youtube.id, found(listOf(longer, doubtful), listOf(youtube)))
+        assertEquals(doubtful.id, found(listOf(longer, doubtful), emptyList()))
+        assertEquals("the artist's own song in another length is better than silence", longer.id, found(listOf(longer), emptyList()))
+        assertNull("but not a cover", found(listOf(longer.copy(title = "Afterimage (Cover)")), emptyList()))
+        val failing = SpotifyTrackMatcher(context, { listOf(doubtful) }, videos = { throw SourceException("HTTP_403", "Refused") })
+        assertEquals("a refused later search keeps what is known", doubtful.id, failing.match(song.copy(id = "W".repeat(22)))?.id)
+    }
+    @Test fun aRecordingYouTubeWillNotPlayIsReplacedByTheNextOneAndNotOfferedAgain() = runBlocking {
+        val song = first.copy(id = "V".repeat(22)); var searches = 0
+        val copies = listOf("E", "F", "G", "H").map { youtube.copy(id = "yt:" + it.repeat(11)) }
+        val matcher = SpotifyTrackMatcher(context, { searches++; copies })
+        val one = matcher.match(song)!!; assertEquals(copies[0].id, one.id)
+        assertTrue(matcher.refuse(one)); val two = matcher.match(song)!!
+        assertEquals(copies[1].id, two.id); assertEquals(two, matcher.match(song)); assertEquals(2, searches)
+        assertTrue(matcher.refuse(two)); assertFalse("it stops looking after a few", matcher.refuse(matcher.match(song)!!))
+        assertFalse("a song that was not matched has nothing to refuse", matcher.refuse(song.track()))
     }
 }

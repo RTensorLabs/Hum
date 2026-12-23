@@ -157,6 +157,16 @@ class MusicPlaybackService : MediaLibraryService() {
             player.seekTo(index, position); player.prepare(); player.playWhenReady = playing
             return true
         }
+        /** YouTube refused the recording a Spotify song was matched to (removed, or not in this country): look for another one. */
+        fun tryAnotherRecording(error: Throwable): Boolean {
+            val item = player.currentMediaItem ?: return false
+            val match = item.mediaMetadata.extras?.getString("catalogue_track")?.let { runCatching { Track.fromJson(org.json.JSONObject(it)) }.getOrNull() } ?: return false
+            if (!UnplayableSongs.isAboutTheSong(error) || !spotifyMatches.refuse(match)) return false
+            val key = item.localConfiguration?.customCacheKey ?: return false
+            resolvedStreams.remove(key); paths.forget(key)
+            player.prepare() // The item still names the Spotify song, so it is matched again.
+            return true
+        }
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
                 if (eventTime.windowIndex != player.currentMediaItemIndex) return
@@ -203,7 +213,7 @@ class MusicPlaybackService : MediaLibraryService() {
             override fun onPlayerError(error: PlaybackException) {
                 // Classify here: the controller only receives the top-level cause.
                 AudioPipeline.reportFailure(error)
-                if (player.currentMediaItem?.localConfiguration?.customCacheKey?.let(::tryNextConnectedSource) != true) unplayable.skip(error)
+                if (player.currentMediaItem?.localConfiguration?.customCacheKey?.let(::tryNextConnectedSource) != true && !tryAnotherRecording(error)) unplayable.skip(error)
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { AudioPipeline.clearReport(); confirmPlaying() }
             override fun onPositionDiscontinuity(oldPosition: androidx.media3.common.Player.PositionInfo, newPosition: androidx.media3.common.Player.PositionInfo, reason: Int) {

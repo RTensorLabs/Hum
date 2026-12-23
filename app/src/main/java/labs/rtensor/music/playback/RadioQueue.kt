@@ -29,6 +29,10 @@ internal class RadioQueue(
     private var generation = 0L
     private var fetchingSeed: String? = null
     private val tried = mutableSetOf<String>()
+    /** What is left of a list longer than the queue; it plays on before any recommendation. */
+    private val following = ArrayDeque<Track>()
+
+    fun follow(songs: List<Track>) { following.clear(); following.addAll(songs) }
 
     fun reset() {
         generation++
@@ -73,7 +77,16 @@ internal class RadioQueue(
         request()
     }
 
+    private fun continueList() {
+        if (player.repeatMode == Player.REPEAT_MODE_ALL || player.currentMediaItemIndex < player.mediaItemCount - NEARLY_OVER) return
+        val played = player.currentMediaItemIndex - KEPT_BEFORE
+        if (played > 0) player.removeMediaItems(0, played)
+        val room = (LIMIT - player.mediaItemCount).coerceIn(0, following.size)
+        player.addMediaItems(List(room) { mediaItem(following.removeFirst()) })
+    }
+
     fun request(force: Boolean = false) {
+        if (following.isNotEmpty() && player.mediaItemCount > 0) { continueList(); return }
         if (enabled() && player.mediaItemCount >= LIMIT && (force || player.currentMediaItemIndex >= player.mediaItemCount - 2)) SongQueueActions.makeRoom(player)
         if (!enabled() || job?.isActive == true || player.mediaItemCount == 0 || player.mediaItemCount >= LIMIT) return
         if (!force && player.currentMediaItemIndex < player.mediaItemCount - 2) return
@@ -132,5 +145,5 @@ internal class RadioQueue(
         item?.mediaMetadata?.extras?.getString("catalogue_track")?.let { Track.fromJson(JSONObject(it)) }
     }.getOrNull()
 
-    private companion object { const val LIMIT = 100; const val GENERATED = "music_radio_provider"; const val SEED = "music_radio_seed" }
+    private companion object { const val LIMIT = 100; const val NEARLY_OVER = 5; const val KEPT_BEFORE = 10; const val GENERATED = "music_radio_provider"; const val SEED = "music_radio_seed" }
 }

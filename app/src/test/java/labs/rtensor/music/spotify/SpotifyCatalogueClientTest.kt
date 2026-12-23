@@ -56,6 +56,22 @@ class SpotifyCatalogueClientTest {
             assertNotNull(result); assertEquals(0, result!!.length())
         } finally { scope.cancel(); client.close(); service.destroy(); ShadowBinder.reset() }
     }
+    @Test fun aRequestFailsAtOnceWhenAndroidEndsTheSpotifyProcess() {
+        val context: Application = ApplicationProvider.getApplicationContext()
+        val silent = object : Binder() { override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean { reply?.writeNoException(); return true } }
+        val name = ComponentName(context, SpotifyCatalogueService::class.java)
+        shadowOf(context).setComponentNameAndServiceForBindService(name, silent)
+        val client = SpotifyCatalogueClient(context); var failure: Throwable? = null
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        scope.launch { try { client.request("home") } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = e } }
+        try {
+            repeat(4) { shadowOf(Looper.getMainLooper()).idle() }
+            assertNull(failure)
+            shadowOf(context).boundServiceConnections.single().onServiceDisconnected(name)
+            repeat(4) { shadowOf(Looper.getMainLooper()).idle() }
+            assertTrue("$failure", failure is java.io.IOException)
+        } finally { scope.cancel(); client.close() }
+    }
     @Test fun unverifiedAccountsAndTimeoutErrorsDoNotKeepTheSettingsSpinnerRunning() = runBlocking {
         val context: Application = ApplicationProvider.getApplicationContext()
         val api = object : SpotifyCatalogueAccess {

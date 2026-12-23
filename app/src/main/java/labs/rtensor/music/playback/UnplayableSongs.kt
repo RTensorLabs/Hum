@@ -29,8 +29,7 @@ internal class UnplayableSongs(private val player: Player) : Player.Listener {
     override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) skipped = 0 }
 
     fun skip(error: Throwable): Boolean {
-        val problem = generateSequence(error) { it.cause }.filterIsInstance<SourceException>().firstOrNull() ?: return false
-        if (!movedOn || problem.code !in SONG_PROBLEMS || skipped >= MOST_IN_A_ROW || !player.hasNextMediaItem() ||
+        if (!movedOn || !isAboutTheSong(error) || skipped >= MOST_IN_A_ROW || !player.hasNextMediaItem() ||
             player.repeatMode == Player.REPEAT_MODE_ONE) return false
         skipped++
         mutable.value = Skipped(player.currentMediaItem?.mediaMetadata?.title?.toString().orEmpty(), System.nanoTime())
@@ -43,7 +42,10 @@ internal class UnplayableSongs(private val player: Player) : Player.Listener {
     companion object {
         /** Enough for a few gaps in a playlist; more in a row means something else is wrong. */
         const val MOST_IN_A_ROW = 5
-        private val SONG_PROBLEMS = setOf("SPOTIFY_MATCH", "PLAYER_REJECTED", "NO_AUDIO", "LIVE_UNSUPPORTED", "VIDEO_MISMATCH")
+        /** Another recording could still play; no connection, sign-in or time limit is behind it. */
+        fun isAboutTheSong(error: Throwable) = generateSequence(error) { it.cause }.filterIsInstance<SourceException>().firstOrNull()?.code in SONG_PROBLEMS
+        private val SONG_PROBLEMS = setOf("SPOTIFY_MATCH", "PLAYER_REJECTED", "AUTH_REQUIRED", "NO_AUDIO", "FORMAT_UNAVAILABLE",
+            "LIVE_UNSUPPORTED", "VIDEO_MISMATCH")
         private val mutable = MutableStateFlow<Skipped?>(null)
         val last = mutable.asStateFlow()
     }

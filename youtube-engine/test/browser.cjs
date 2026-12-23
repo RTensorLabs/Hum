@@ -194,8 +194,9 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     assert.equal(members.hasMore, true);
     const opened = await rpc('collection', { id: 'PLowned', kind: 'playlist' });
     assert.equal(opened.tracks.length, 2); assert.equal(opened.hasMore, true, 'a long playlist says more songs follow');
-    const openedNext = await rpc('collection', { id: 'PLowned', kind: 'playlist', more: true });
+    const openedNext = await rpc('collection', { id: 'PLowned', kind: 'playlist', page: 1 });
     assert(openedNext.tracks.length >= 1); assert.equal(openedNext.hasMore, false);
+    assert.deepEqual(await rpc('collection', { id: 'PLowned', kind: 'playlist', page: 1 }), openedNext, 'Retry gives the page that was missed, not the next one');
     const followingMembers = await rpc('playlist-tracks', { id: 'PLowned', more: true });
     assert.deepEqual(followingMembers.tracks?.map(t => t.playlistItemId), ['THIRD_OCCURRENCE'], JSON.stringify(followingMembers));
     assert.equal(followingMembers.hasMore, false);
@@ -238,6 +239,7 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     homePaging = 'off'; await rpc('home');
 
     assert(calls.some(c => c.path.endsWith('/player') && c.host === 'www.youtube.com'), 'Playback requests keep their current origin');
+    assert((await rpc('search', { query: 're: Stacks Bon Iver' })).tracks.length > 0, 'A colon does not make a song title a link');
     rejectSearch = true; assert.equal((await rpc('search', { query: 'blocked' })).error?.code, 'HTTP_403'); rejectSearch = false;
     playerMode = 'rejected'; proofFailure = true;
     const rejected = await rpc('resolve', { videoId: 'jNQXAC9IVRw' });

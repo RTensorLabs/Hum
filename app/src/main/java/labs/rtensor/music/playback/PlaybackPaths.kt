@@ -17,6 +17,7 @@ internal class PlaybackPaths {
         val entry = entries[key] ?: return false
         return entry.current in ALL && entry.rejected.add(entry.current)
     }
+    @Synchronized fun forget(key: String) { entries.remove(key) }
     @Synchronized fun clear() = entries.clear()
     companion object { val ALL = setOf("VISIONOS", "VISIONOS_MUSIC", "WEB_EMBEDDED", "YTMUSIC", "WEB", "YTMUSIC:proof", "WEB:proof") }
 }

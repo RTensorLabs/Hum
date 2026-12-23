@@ -36,6 +36,7 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
     private val pageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pageGuard: Job? = null
     private var attachWatch: Job? = null
+    private var unused: Job? = null
     /** The document the catalogue script was last put into. */
     private var attached = -1L
     /** The page did not load (no connection), or stopped answering: the next request loads it again. */
@@ -117,8 +118,14 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
                     if (SpotifySignInNavigation.refusedByGoogle(url)) loginObserver?.failed(SpotifySignInProblem.GOOGLE_REFUSED)
                     return
                 }
-                if (broken) return
-                attach(view, document) { loginObserver?.pageChanged(url.orEmpty(), true) }
+                if (!broken) { attach(view, document) { loginObserver?.pageChanged(url.orEmpty(), true) }; return }
+                // During sign-in the listener can go back and on after an error. Spotify's own player is a page that works again.
+                val generation = document
+                view.evaluateJavascript(PLAYER_LOADED) { loaded ->
+                    if (loaded != "true" || generation != document || view !== browser) return@evaluateJavascript
+                    broken = false
+                    attach(view, generation) { loginObserver?.pageChanged(url.orEmpty(), true) }
+                }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (view !== browser) return
@@ -240,7 +247,12 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
     fun closeIfIdle() { if (loginObserver == null) close() }
     suspend fun call(operation: String, args: JSONObject): JSONObject = withContext(Dispatchers.Main.immediate) {
         require(operation in setOf("profile", "home", "collection", "search", "radio", "playlists", "library"))
-        if (broken && loginObserver == null) close()
+        if (broken && loginObserver == null) {
+            // Loading the page again fails whatever else is being asked: let answers that are on their way arrive first.
+            withTimeoutOrNull(GRACE_MS) { while (waiting.isNotEmpty()) delay(100) }
+            if (broken && loginObserver == null) close()
+        }
+        closeWhenUnused()
         view()
         // Loading the page and answering are timed apart: on mobile data the first load can take most of a minute.
         withTimeout(PAGE_MS) {
@@ -265,6 +277,15 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
             throw e
         }
     }
+    /** A page nobody asks anything is closed after a while; it would go on using the battery and memory. */
+    private fun closeWhenUnused() {
+        unused?.cancel()
+        unused = pageScope.launch {
+            delay(UNUSED_MS)
+            while (waiting.isNotEmpty()) delay(UNUSED_MS)
+            closeIfIdle()
+        }
+    }
     private fun checkpoint() {
         val cookie = CookieManager.getInstance().getCookie(PLAYER).orEmpty().split(';').map(String::trim)
             .filter { it.startsWith("sp_dc=") || it.startsWith("sp_key=") }.joinToString("; ")
@@ -279,7 +300,7 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
         withTimeoutOrNull(5_000) { labs.rtensor.music.auth.SignInWebData.eraseAndWait() }
     }
     fun close() {
-        pageGuard?.cancel(); attachWatch?.cancel()
+        pageGuard?.cancel(); attachWatch?.cancel(); unused?.cancel()
         broken = false
         invalidate("Spotify catalogue closed.")
         browser?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); it.stopLoading(); it.destroy() }
@@ -308,8 +329,12 @@ internal class SpotifyWebRuntime private constructor(private val context: Contex
         private const val PLAYER = SpotifySignInNavigation.PLAYER
         private const val PAGE_MS = 60_000L
         private const val ANSWER_MS = 35_000L
+        private const val GRACE_MS = 5_000L
         /** The longest a request may take; the app's side waits a little longer than this. */
-        const val LIMIT_MS = PAGE_MS + ANSWER_MS
+        const val LIMIT_MS = PAGE_MS + ANSWER_MS + GRACE_MS
+        private const val UNUSED_MS = 10 * 60_000L
+        /** Spotify's player itself, not an error page under its address. */
+        private const val PLAYER_LOADED = "location.origin === 'https://open.spotify.com' && Array.from(document.scripts).some(s => s.src.startsWith('https://open.spotifycdn.com/'))"
         private val DECORATION = Regex("(?i)\\.(?:woff2?|ttf|otf|png|jpe?g|gif|webp|avif|svg|ico|mp[34]|webm)$")
         /** The hidden page's own scripts, styles and data. Trackers, ads, fonts and pictures are left out: on a slow
          * connection they delayed the catalogue past its time limit. Its styles stay; the page does not start without them. */

@@ -21,6 +21,9 @@ internal class SpotifyCatalogueClient(context: Context) : SpotifyCatalogueAccess
     private val mutex = Mutex()
     private var remote: IBinder? = null
     private var connection: ServiceConnection? = null
+    /** Requests still waiting for their answer. When Android ends the Spotify process, no answer will come. */
+    private val waiting = java.util.concurrent.ConcurrentHashMap.newKeySet<CancellableContinuation<JSONObject>>()
+    private fun stopped() = waiting.toList().forEach { if (waiting.remove(it) && it.isActive) it.resumeWithException(IOException("Spotify catalogue stopped. Try again.")) }
     private suspend fun bind(): IBinder = mutex.withLock {
         remote?.takeIf { it.isBinderAlive }?.let { return@withLock it }
         withContext(Dispatchers.Main.immediate) {
@@ -31,7 +34,7 @@ internal class SpotifyCatalogueClient(context: Context) : SpotifyCatalogueAccess
                     if (binder == null) ready.completeExceptionally(IOException("Spotify catalogue could not start."))
                     else { remote = binder; ready.complete(binder) }
                 }
-                override fun onServiceDisconnected(name: ComponentName?) { if (connection === this) remote = null }
+                override fun onServiceDisconnected(name: ComponentName?) { if (connection === this) { remote = null; stopped() } }
                 override fun onNullBinding(name: ComponentName?) { ready.completeExceptionally(IOException("Spotify catalogue is unavailable.")) }
             }
             connection?.let { runCatching { context.unbindService(it) } }
@@ -46,9 +49,10 @@ internal class SpotifyCatalogueClient(context: Context) : SpotifyCatalogueAccess
         return withTimeoutOrNull(SpotifyWebRuntime.LIMIT_MS + 5_000) {
             suspendCancellableCoroutine<JSONObject> { continuation ->
                 val id = UUID.randomUUID().toString()
+                waiting += continuation
                 val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
                     override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
-                        if (!continuation.isActive) return
+                        if (!waiting.remove(continuation) || !continuation.isActive) return
                         if (resultCode != 0) continuation.resumeWithException(SpotifyCatalogueException(resultData?.getString("error").orEmpty()))
                         else try {
                             val raw = resultData?.getString("result") ?: throw IOException()
@@ -57,9 +61,9 @@ internal class SpotifyCatalogueClient(context: Context) : SpotifyCatalogueAccess
                         } catch (_: Exception) { continuation.resumeWithException(IOException("Spotify returned invalid catalogue data.")) }
                     }
                 }
-                continuation.invokeOnCancellation { runCatching { transact(binder, SpotifyCatalogueService.CANCEL, id) } }
+                continuation.invokeOnCancellation { waiting -= continuation; runCatching { transact(binder, SpotifyCatalogueService.CANCEL, id) } }
                 try { transact(binder, SpotifyCatalogueService.REQUEST, id, operation, args.toString(), receiver) }
-                catch (_: Exception) { if (continuation.isActive) continuation.resumeWithException(IOException("Spotify catalogue stopped. Reconnect Spotify.")) }
+                catch (_: Exception) { if (waiting.remove(continuation) && continuation.isActive) continuation.resumeWithException(IOException("Spotify catalogue stopped. Reconnect Spotify.")) }
             }
         } ?: throw SpotifyCatalogueException("TIMEOUT")
     }

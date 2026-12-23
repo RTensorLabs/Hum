@@ -4,11 +4,12 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import labs.rtensor.music.data.*
 import labs.rtensor.music.spotify.SpotifyRecommendations
 import org.json.JSONObject
 import java.util.UUID
-import java.text.Normalizer
 
 internal class PlaylistImportController(private val context: Context, private val scope: CoroutineScope,
     private val device: DevicePlaylists, private val youtube: YouTubeSource, private val remote: YouTubePlaylists,
@@ -166,11 +167,13 @@ internal class PlaylistImportController(private val context: Context, private va
     private suspend fun resolveDocuments(folder: Uri?, scanned: Map<String, Uri>? = null) {
         val files = scanned ?: if (folder == null) emptyMap() else withContext(Dispatchers.IO) { val caller = currentCoroutineContext(); LocalPlaylistFiles.index(context, folder) { caller.ensureActive() } }
         var unavailable = 0; val ready = mutableListOf<PlaylistImportPreview>()
+        val gate = Semaphore(SEARCHES_AT_ONCE); val started = android.os.SystemClock.elapsedRealtime(); var late = false
         for (document in documents) {
-            val tracks = mutableListOf<Track>()
-            for (song in document.songs) {
+            suspend fun find(song: ImportSong): Track? {
                 currentCoroutineContext().ensureActive()
-                val track = try {
+                // What was found in time is kept; the rest counts as unavailable instead of losing the whole import.
+                if (android.os.SystemClock.elapsedRealtime() - started > SEARCH_TIME_MS) { late = true; return null }
+                return try {
                     when {
                         localReference(song) -> withContext(Dispatchers.IO) {
                             val uri = if (song.location.startsWith("content://", true)) {
@@ -185,14 +188,15 @@ internal class PlaylistImportController(private val context: Context, private va
                         else -> onlineSong(song)
                     }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                if (track == null) unavailable++ else tracks += track
             }
+            val found = coroutineScope { document.songs.map { song -> async { gate.withPermit { find(song) } } }.awaitAll() }
+            val tracks = found.filterNotNull(); unavailable += found.size - tracks.size
             if (tracks.isNotEmpty()) ready += PlaylistImportPreview(document.title, tracks)
         }
         if (ready.isEmpty() && documents.any { it.songs.any(::localReference) }) update(state.copy(needsFolder = true))
         check(ready.isNotEmpty()) { "No playable entries were found. Check the audio folder, account connection or export's song names and artists." }
         update(state.copy(choices = emptyList(), preview = ready, unavailable = unavailable, needsFolder = false,
-            message = "Review before importing. Missing, inaccessible or ambiguous recordings are skipped; local files are never uploaded."))
+            message = (if (late) "There was no time to look up every song; import the rest as a smaller file. " else "") + "Review before importing. Missing, inaccessible or ambiguous recordings are skipped; local files are never uploaded."))
     }
     private suspend fun onlineSong(song: ImportSong): Track? {
         val normalized = YouTubeLink.normalize(song.location)
@@ -208,11 +212,11 @@ internal class PlaylistImportController(private val context: Context, private va
             if (metadata != null) return metadata
         }
         if (song.title.isBlank() || song.artist.isBlank()) return null
-        val matches = youtube.search("${song.title} ${song.artist}".take(400)).filter { candidate ->
-            text(candidate.title) == text(song.title) && text(candidate.artist).removeSuffix(" topic") in song.artist.split(Regex("[,;&]")).map(::text) &&
-                (song.durationMs <= 0 || candidate.durationMs > 0 && kotlin.math.abs(candidate.durationMs - song.durationMs) <= 6000)
-        }.distinctBy(Track::libraryKey)
-        return matches.singleOrNull()?.let { if (id == null) it else it.copy(spotifyId = id) }
+        val results = youtube.search("${song.title} ${song.artist}".take(400))
+        // Without a length two recordings of the same name cannot be told apart, so each is asked about with its own.
+        val match = if (song.durationMs > 0) labs.rtensor.music.spotify.SpotifyRecordingMatch.best(song.item(song.durationMs), results)
+            else results.firstOrNull { labs.rtensor.music.spotify.SpotifyRecordingMatch.matches(song.item(it.durationMs), it) }
+        return match?.let { if (id == null) it else it.copy(spotifyId = id) }
     }
     fun confirm() {
         if (state.busy || state.preview.isEmpty()) return
@@ -234,7 +238,11 @@ internal class PlaylistImportController(private val context: Context, private va
     }
     companion object {
         private const val MAX_PLAYLIST_FILES = 200
-        private fun text(value: String) = Normalizer.normalize(value, Normalizer.Form.NFKC).lowercase().replace(Regex("(?i)\\b(official|audio|video|lyrics?|visualizer)\\b"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().replace(Regex("\\s+"), " ")
+        /** YouTube turns a phone away that asks too much at once. */
+        private const val SEARCHES_AT_ONCE = 3
+        /** Leaves the whole import some of its five minutes to finish. */
+        private const val SEARCH_TIME_MS = 240_000L
+        private fun ImportSong.item(durationMs: Long) = labs.rtensor.music.spotify.SpotifyItem("", "track", title, artist, "", durationMs)
         internal fun localReference(song: ImportSong): Boolean = song.location.isNotBlank() &&
             (song.location.startsWith("content://", true) || song.location.startsWith("file://", true) || !song.location.contains(":") || Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(song.location))
         private fun safeMessage(error: Exception): String = when (error) {

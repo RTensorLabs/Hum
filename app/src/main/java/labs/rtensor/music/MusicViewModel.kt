@@ -189,7 +189,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val searchSuggestions by lazy { SearchSuggestions(viewModelScope, youtube::suggestions, publish = { query, suggestions, busy ->
         mutable.update { if (it.query == query) it.copy(suggestions = suggestions, suggestionsBusy = busy) else it }
     }) }
-    private val updater = GitHubUpdater(application)
+    private val updater = GitHubUpdater(application).also { viewModelScope.launch(Dispatchers.IO) { GitHubUpdater.removeInstalled(application) } }
     private val masters = LocalMasters(application).apply {
         grantInUse = { tree -> library.tracks("saved").any { it.source == Source.LOCAL && it.url.startsWith("$tree/document/") } }
     }
@@ -555,7 +555,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     collectionOffset = page.optInt("nextOffset", -1).takeIf { it > offset }
                     spotify.tracks(page)
                 } else {
-                    val (songs, more) = youtube.collection(entry, offset > 0)
+                    val (songs, more) = youtube.collection(entry, offset)
                     collectionOffset = if (more) offset + 1 else null
                     songs
                 }
@@ -835,7 +835,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         reconnects = 0
-        val ordered = queue.filterNot(library::isRemoved).let { queueAround(it, track) }.let { if (it.any { t -> t.libraryKey() == track.libraryKey() }) it else listOf(track) + it.take(99) }
+        val list = queue.filterNot(library::isRemoved); val part = queueAround(list, track)
+        val ordered = part.let { if (it.any { t -> t.libraryKey() == track.libraryKey() }) it else listOf(track) + it.take(99) }
         suppressedHistoryKey = null
         val selectedIndex = ordered.indexOfFirst { it === track }.takeIf { it >= 0 }
             ?: ordered.indexOfFirst { it.libraryKey() == track.libraryKey() }.coerceAtLeast(0)
@@ -843,6 +844,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         mutablePosition.value = startPositionMs
         mutable.update { it.copy(current = track, loadingTrack = null, error = null, errorDiagnostic = "", queue = ordered, queueIndex = selectedIndex, positionMs = startPositionMs, durationMs = 0) }
         radio?.reset()
+        radio?.follow(if (ordered === part && part.size < list.size) list.subList(queueStart(list, track) + part.size, list.size) else emptyList())
         c.setMediaItems(items, selectedIndex, startPositionMs)
         c.prepare()
         c.play()
@@ -1308,6 +1310,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         controller?.removeListener(listener)
         controllerFuture?.let(MediaController::releaseFuture)
         controller = null; controllerFuture = null
+        downloadsHolder.onChange = {}
         super.onCleared()
     }
 }
@@ -1329,10 +1332,13 @@ internal fun playbackErrorMessage(error: PlaybackException): String = when (erro
     else -> "Playback stopped. Check your connection and tap Retry to refresh the audio link."
 }
 
-/** The player holds 100 songs. From a longer list it takes the part around the song that was tapped, not always the first 100. */
+/** The player holds 100 songs. From a longer list it takes the part around the song that was tapped; [RadioQueue.follow] adds the rest as it plays. */
 internal fun queueAround(queue: List<Track>, track: Track, limit: Int = 100): List<Track> {
     if (queue.size <= limit) return queue
+    return queueStart(queue, track, limit).let { queue.subList(it, it + limit) }
+}
+/** A few songs before the tapped one, so Previous works too. */
+private fun queueStart(queue: List<Track>, track: Track, limit: Int = 100): Int {
     val at = queue.indexOfFirst { it === track }.takeIf { it >= 0 } ?: queue.indexOfFirst { it.libraryKey() == track.libraryKey() }.coerceAtLeast(0)
-    val start = if (at < limit) 0 else (at - 10).coerceAtMost(queue.size - limit)
-    return queue.subList(start, start + limit)
+    return (at - 10).coerceIn(0, maxOf(0, queue.size - limit))
 }

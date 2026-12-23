@@ -178,8 +178,10 @@ async function tube() {
   return tubePromise;
 }
 
+/** "re: Stacks" and "Intro: Persona" are songs, although a URL parser accepts them. */
+const isLink = query => /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(String(query));
 async function search(api, query, type = 'song') {
-  const url = (() => { try { return new URL(query); } catch { return null; } })();
+  const url = isLink(query) ? (() => { try { return new URL(query.trim()); } catch { return null; } })() : null;
   if (url) {
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || !['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be', 'www.youtube-nocookie.com'].includes(url.hostname)) throw failure('LINK', 'Choose a valid YouTube link.');
     const id = url.hostname.endsWith('youtu.be') ? url.pathname.slice(1) : url.searchParams.get('v') || (/^\/(shorts|embed|live)\//.test(url.pathname) ? url.pathname.split('/')[2] : null);
@@ -310,7 +312,7 @@ async function visionVisitorData(api) {
   body: JSON.stringify({ context: { client: { clientName: c.NAME, clientVersion: c.VERSION, clientScreen: 'WATCH', platform: 'MOBILE', deviceMake: 'Apple',
     deviceModel: c.DEVICE_MODEL, osName: c.OS_NAME, osVersion: c.OS_VERSION, hl: client.hl || 'en', gl: client.gl || 'US', utcOffsetMinutes: 0 } } }) });
   const value = response.ok ? (await response.json().catch(() => null))?.responseContext?.visitorData : null;
-  if (!value) throw failure('PLAYER_REJECTED', 'YouTube did not open the visionOS client.', `VISIONOS: visitor HTTP ${response.status}`);
+  if (!value) throw failure('PROVIDER_ERROR', 'YouTube did not open the visionOS client.', `VISIONOS: visitor HTTP ${response.status}`);
   visionVisitor = { value, at: Date.now() };
   return value;
   })().finally(() => { visionVisitorPromise = undefined; });
@@ -326,11 +328,11 @@ async function embedContext(api, id) {
   if (cached && Date.now() - cached.at < 600_000) return cached;
   const response = await transportFetch(`https://www.youtube.com/embed/${id}?html5=1`, { headers: {
     [guestMarker]: '1', 'X-Music-User-Agent': api.session.context.client.userAgent, 'Referer': EMBED_REFERER, 'Accept-Language': `${api.session.context.client.hl || 'en'};q=0.9` } });
-  if (!response.ok) throw failure('PLAYER_REJECTED', 'YouTube did not open the embedded player.', `WEB_EMBEDDED_PLAYER: embed page HTTP ${response.status}`);
+  if (!response.ok) throw failure('PROVIDER_ERROR', 'YouTube did not open the embedded player.', `WEB_EMBEDDED_PLAYER: embed page HTTP ${response.status}`);
   const html = await response.text();
   const flags = html.match(/"encryptedHostFlags"\s*:\s*"([^"]+)"/)?.[1];
   const visitor = html.match(/"VISITOR_DATA"\s*:\s*"([^"]+)"/)?.[1];
-  if (!flags || !visitor) throw failure('PLAYER_REJECTED', 'YouTube did not open the embedded player.', 'WEB_EMBEDDED_PLAYER: no embed host flags');
+  if (!flags || !visitor) throw failure('PROVIDER_ERROR', 'YouTube did not open the embedded player.', 'WEB_EMBEDDED_PLAYER: no embed host flags');
   const context = { flags, visitor, at: Date.now() };
   embedContexts.set(id, context);
   if (embedContexts.size > 32) embedContexts.delete(embedContexts.keys().next().value);
@@ -481,6 +483,7 @@ const libraryActions = createLibraryActions();
 const homeCursors = new Set();
 const browsePages = new Map();
 const playlistPages = new Map();
+const PLAYLISTS_KEPT = 12;
 globalThis.musicCancelSuggestions = id => {
   if (desiredSuggestions?.id === id) desiredSuggestions = null;
   transportFetch.cancel('suggestions:' + id);
@@ -500,7 +503,7 @@ globalThis.musicCall = async (id, method, args) => {
         if (desiredSuggestions?.id !== id) throw new DOMException('Stale suggestions', 'AbortError');
         result = await searchSuggestions(api, args.query); break;
       case 'search': {
-        const asLink = /^https?:/i.test(String(args.query).trim());
+        const asLink = isLink(args.query);
         const [tracks, playlists] = await Promise.all([search(api, args.query), asLink ? [] : searchPlaylists(api, args.query)]);
         result = { tracks, playlists }; break;
       }
@@ -604,15 +607,18 @@ globalThis.musicCall = async (id, method, args) => {
       }
       case 'collection': {
         if (args.kind === 'album') { result = { tracks: ((await api.music.getAlbum(args.id)).contents || []).map(track).filter(Boolean), hasMore: false }; break; }
-        // YouTube Music sends a playlist about 100 songs at a time.
-        const key = String(args.id), previous = playlistPages.get(key);
-        if (args.more && !previous) throw failure('PLAYLIST_CURSOR', 'Reopen the playlist before loading more.');
-        if (args.more && !previous.has_continuation) { result = { tracks: [], hasMore: false }; break; }
-        const page = args.more ? await previous.getContinuation() : await api.music.getPlaylist(key);
-        playlistPages.delete(key); playlistPages.set(key, page);
-        if (playlistPages.size > 12) playlistPages.delete(playlistPages.keys().next().value);
+        // YouTube Music sends a playlist about 100 songs at a time. A page asked for again, because its
+        // answer came too late, is the same page and not the one after it.
+        const key = String(args.id), number = Number(args.page) || 0, previous = playlistPages.get(key);
+        if (number > 0 && number === previous?.number) { result = previous.result; break; }
+        if (number > 0 && number !== previous?.number + 1) throw failure('PLAYLIST_CURSOR', 'Reopen the playlist before loading more.');
+        if (number > 0 && !previous.page.has_continuation) { result = { tracks: [], hasMore: false }; break; }
+        const page = number > 0 ? await previous.page.getContinuation() : await api.music.getPlaylist(key);
         const tracks = (page.contents || []).map(track).filter(Boolean);
-        result = { tracks, hasMore: !!page.has_continuation && tracks.length > 0 }; break;
+        result = { tracks, hasMore: !!page.has_continuation && tracks.length > 0 };
+        playlistPages.delete(key); playlistPages.set(key, { number, page, result });
+        if (playlistPages.size > PLAYLISTS_KEPT) playlistPages.delete(playlistPages.keys().next().value);
+        break;
       }
       default: throw failure('OPERATION', 'Unsupported YouTube operation.');
     }
