@@ -46,6 +46,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private var audioCache: SimpleCache? = null
     private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var preloadJob: Job? = null
+    private var queue: RadioQueue? = null
     private var preloadKey: String? = null
     private val paths = PlaybackPaths()
     private data class CachedAudio(val audio: ResolvedAudio, val createdAt: Long)
@@ -210,6 +211,22 @@ class MusicPlaybackService : MediaLibraryService() {
             }
             reportToYouTube(videoId, 0.0)
         }
+        // Kept here and not by the app's screen: a long list and radio go on after the app is closed.
+        val radio = labs.rtensor.music.recommendations.SongRadio({ historyStore.recommendationEngine }, youtube, spotifyMatches) { seed, exclude ->
+            // Its own short connection: Spotify's page is not held open between two requests.
+            val spotify = labs.rtensor.music.spotify.SpotifyRecommendations(this)
+            try { spotify.radio(seed, exclude) } finally { spotify.close() }
+        }
+        val keeper = RadioQueue(player, mainScope, enabled = { historyStore.autoplay && player.repeatMode != androidx.media3.common.Player.REPEAT_MODE_ALL }, fetch = radio::after,
+            mediaItems = { tracks ->
+                val masters = labs.rtensor.music.data.LocalMasters(this).entries.filterNot { it.uri in historyStore.removedLocalUris }
+                tracks.filterNot(historyStore::isRemoved).map { PlayableItems.build(it, labs.rtensor.music.data.PlaybackRoute.choose(it, masters)) }.filter(PlayableItems::permitted)
+            }, status = QueueKeeper::report, providerLabel = { historyStore.recommendationEngine.label })
+        queue = keeper; QueueKeeper.started(keeper)
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = keeper.followCurrent()
+            override fun onRepeatModeChanged(repeatMode: Int) { if (repeatMode != androidx.media3.common.Player.REPEAT_MODE_ALL) keeper.request() }
+        })
         val unplayable = UnplayableSongs(player)
         player.addListener(unplayable)
         player.addListener(object : androidx.media3.common.Player.Listener {
@@ -274,6 +291,7 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        QueueKeeper.stopped(queue); queue?.reset(); queue = null
         session?.run { player.release(); release() }
         session = null
         preloadScope.cancel(); mainScope.cancel(); audioCache?.release(); audioCache = null

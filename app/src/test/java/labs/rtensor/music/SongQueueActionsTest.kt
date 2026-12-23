@@ -50,7 +50,7 @@ class SongQueueActionsTest {
     @Test fun aManualNextSongStartsItsOwnRadioAndRetainsOtherExplicitChoices() {
         val player = player(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val requested = mutableListOf<Track>()
-        val radio = RadioQueue(player, scope, { true }, { seed, _ -> requested += seed; listOf(song('x'), song('y'), song('z'), song('w')) }, ::item, { _, _ -> })
+        val radio = RadioQueue(player, scope, { true }, { seed, _ -> requested += seed; listOf(song('x'), song('y'), song('z'), song('w')) }, { songs -> songs.map { item(it) } }, { _, _ -> })
         try {
             player.setMediaItems(listOf(item(song('a')), item(song('b')), item(song('c'), true), item(song('d'), true)))
             player.seekTo(1, 4_000); radio.followCurrent()
@@ -65,7 +65,7 @@ class SongQueueActionsTest {
         val player = player(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val old = CompletableDeferred<List<Track>>()
         val fresh = CompletableDeferred<List<Track>>()
-        val radio = RadioQueue(player, scope, { true }, { seed, _ -> withContext(NonCancellable) { if (seed == song('a')) old.await() else fresh.await() } }, ::item, { _, _ -> })
+        val radio = RadioQueue(player, scope, { true }, { seed, _ -> withContext(NonCancellable) { if (seed == song('a')) old.await() else fresh.await() } }, { songs -> songs.map { item(it) } }, { _, _ -> })
         try {
             player.setMediaItem(item(song('a'))); radio.request(true)
             SongQueueActions.add(player, item(song('b')), true)
@@ -92,7 +92,7 @@ class SongQueueActionsTest {
     @Test fun repeatingTheQueueKeepsItAsItIsWhenItWrapsRound() {
         val player = player(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val requested = mutableListOf<Track>()
-        val radio = RadioQueue(player, scope, { true }, { seed, _ -> requested += seed; listOf(song('x')) }, ::item, { _, _ -> })
+        val radio = RadioQueue(player, scope, { true }, { seed, _ -> requested += seed; listOf(song('x')) }, { songs -> songs.map { item(it) } }, { _, _ -> })
         try {
             player.setMediaItems(listOf(item(song('b')), item(song('c'), true), item(song('d'), true)))
             player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL

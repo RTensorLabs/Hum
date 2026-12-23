@@ -13,15 +13,17 @@ import labs.rtensor.music.data.Source
 import labs.rtensor.music.data.Track
 import org.json.JSONObject
 
-/** Appends provider recommendations to the actual player queue. History is not
- * a candidate pool. A new selection invalidates any older in-flight request. */
+/** Keeps the player's queue going: first what is left of a long list, then provider recommendations. It works on the
+ * background player, so it goes on when the app is closed. History is not a candidate pool, and a new selection
+ * invalidates any older in-flight request. */
 @UnstableApi
 internal class RadioQueue(
     private val player: Player,
     private val scope: CoroutineScope,
     private val enabled: () -> Boolean,
     private val fetch: suspend (Track, Collection<String>) -> List<Track>,
-    private val mediaItem: (Track) -> MediaItem,
+    /** The songs as the player takes them, without those that may no longer play. */
+    private val mediaItems: (List<Track>) -> List<MediaItem>,
     private val status: (loading: Boolean, error: String?) -> Unit,
     private val providerLabel: () -> String = { "YouTube Music" },
 ) {
@@ -32,12 +34,16 @@ internal class RadioQueue(
     /** What is left of a list longer than the queue; it plays on before any recommendation. */
     private val following = ArrayDeque<Track>()
 
-    /** The last song of that list in the queue. A queue without it is another one, started from the car for example. */
-    private var followed: String? = null
+    /** That list's songs in the queue. A queue without any of them is another one, started from the car for example. */
+    private val members = mutableSetOf<String>()
+    /** The app's songs reach the player a moment after it says so; until then the old queue is left alone. */
+    private var awaited = false
 
-    fun follow(songs: List<Track>, after: Track?) {
-        following.clear(); following.addAll(songs)
-        followed = after?.let { mediaItem(it).mediaId }
+    /** The app is about to play [queue]; [rest] is what did not fit in it. */
+    fun expect(queue: List<MediaItem>, rest: List<Track>) {
+        reset()
+        following.clear(); following.addAll(rest)
+        members.clear(); members.addAll(queue.map(::key)); awaited = members.isNotEmpty()
     }
 
     fun reset() {
@@ -83,19 +89,28 @@ internal class RadioQueue(
         request()
     }
 
-    private fun continueList() {
-        if (player.repeatMode == Player.REPEAT_MODE_ALL || player.currentMediaItemIndex < player.mediaItemCount - NEARLY_OVER) return
+    /** Whether the list still has songs, here or to come; false when it is over. */
+    private fun continueList(): Boolean {
+        if (player.repeatMode == Player.REPEAT_MODE_ALL || player.currentMediaItemIndex < player.mediaItemCount - NEARLY_OVER) return true
         val played = player.currentMediaItemIndex - KEPT_BEFORE
         if (played > 0) player.removeMediaItems(0, played)
-        val room = (LIMIT - player.mediaItemCount).coerceIn(0, following.size)
-        val next = List(room) { mediaItem(following.removeFirst()) }
-        next.lastOrNull()?.let { followed = it.mediaId }
+        val next = mutableListOf<MediaItem>()
+        while (following.isNotEmpty()) {
+            val room = LIMIT - player.mediaItemCount - next.size
+            if (room <= 0) break
+            next += mediaItems(List(minOf(room, following.size)) { following.removeFirst() })
+        }
+        members += next.map(::key)
         player.addMediaItems(next)
+        return next.isNotEmpty() || following.isNotEmpty()
     }
 
     fun request(force: Boolean = false) {
-        if (following.isNotEmpty() && (0 until player.mediaItemCount).none { player.getMediaItemAt(it).mediaId == followed }) following.clear()
-        if (following.isNotEmpty()) { continueList(); return }
+        if (awaited || following.isNotEmpty()) {
+            val here = (0 until player.mediaItemCount).any { key(player.getMediaItemAt(it)) in members }
+            if (here) awaited = false else if (awaited) return else following.clear()
+        }
+        if (following.isNotEmpty() && continueList()) return
         if (enabled() && player.mediaItemCount >= LIMIT && (force || player.currentMediaItemIndex >= player.mediaItemCount - 2)) SongQueueActions.makeRoom(player)
         if (!enabled() || job?.isActive == true || player.mediaItemCount == 0 || player.mediaItemCount >= LIMIT) return
         if (!force && player.currentMediaItemIndex < player.mediaItemCount - 2) return
@@ -128,8 +143,7 @@ internal class RadioQueue(
                     // songs are appended then, so continue with the first recommendation ourselves.
                     val finished = player.playbackState == Player.STATE_ENDED && player.currentMediaItemIndex == player.mediaItemCount - 1
                     val firstAdded = player.mediaItemCount
-                    player.addMediaItems(added.map { candidate ->
-                        val item = mediaItem(candidate)
+                    player.addMediaItems(mediaItems(added).map { item ->
                         val extras = android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply { putString(GENERATED, providerLabel()); putString(SEED, key) }
                         item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
                     })
@@ -149,6 +163,9 @@ internal class RadioQueue(
         job = next
         next.start()
     }
+
+    /** One entry of the queue: the same song queued again is another one. */
+    private fun key(item: MediaItem) = item.localConfiguration?.customCacheKey ?: item.mediaId
 
     private fun track(item: MediaItem?): Track? = runCatching {
         item?.mediaMetadata?.extras?.getString("catalogue_track")?.let { Track.fromJson(JSONObject(it)) }

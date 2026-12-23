@@ -46,6 +46,7 @@ class RadioContinuationTest {
     private var exo: ExoPlayer? = null
 
     private fun song(id: Char) = Track("yt:${id.toString().repeat(11)}", "Song $id", "Artist $id", "https://music.youtube.com/watch?v=${id.toString().repeat(11)}")
+    private fun items(songs: List<Track>) = songs.map(::item)
     private fun item(t: Track) = MediaItem.Builder().setMediaId(t.id).setUri(t.url).setMediaMetadata(
         MediaMetadata.Builder().setExtras(Bundle().apply { putString("catalogue_track", t.json().toString()) }).build()).build()
 
@@ -93,7 +94,7 @@ class RadioContinuationTest {
         val p = player()
         val result = CompletableDeferred<List<Track>>()
         val states = mutableListOf<Pair<Boolean, String?>>()
-        val radio = RadioQueue(p, scope, { true }, { _, _ -> result.await() }, ::item, { l, e -> states += l to e })
+        val radio = RadioQueue(p, scope, { true }, { _, _ -> result.await() }, ::items, { l, e -> states += l to e })
         p.setMediaItem(item(song('a'))); p.prepare(); p.play()
         radio.request(force = true)
         runUntil("the only song to end") { p.playbackState == Player.STATE_ENDED }
@@ -106,7 +107,7 @@ class RadioContinuationTest {
     @Test fun aPausedFinishedQueueStaysPausedWhenRecommendationsArrive() {
         val p = player()
         val result = CompletableDeferred<List<Track>>()
-        val radio = RadioQueue(p, scope, { true }, { _, _ -> result.await() }, ::item, { _, _ -> })
+        val radio = RadioQueue(p, scope, { true }, { _, _ -> result.await() }, ::items, { _, _ -> })
         p.setMediaItem(item(song('a'))); p.prepare(); p.play()
         radio.request(force = true)
         runUntil("the only song to end") { p.playbackState == Player.STATE_ENDED }

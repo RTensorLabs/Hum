@@ -85,7 +85,7 @@ class AuditRegressionTest {
     @Test fun autoplayAndAddingContinuePastOneHundredPlayedSongs() {
         val player = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { ByteArrayDataSource(byteArrayOf()) })).build()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined); var next = 1
-        val radio = RadioQueue(player, scope, { true }, { _, _ -> List(50) { song(next++) } }, ::item, { _, _ -> })
+        val radio = RadioQueue(player, scope, { true }, { _, _ -> List(50) { song(next++) } }, { it.map(::item) }, { _, _ -> })
         try {
             player.setMediaItem(item(song(0))); radio.request(force = true)
             var played = 1

@@ -122,7 +122,7 @@ internal class CarLibrary(
 
     /**
      * Turn a car request into player items. A single song chosen from a list queues that list
-     * from the song, since the phone's automatic radio does not run while its screen is closed.
+     * from the song, like the phone; the player then goes on with radio by itself.
      * A voice request ("play …") searches; an empty one plays Saved.
      */
     suspend fun play(requests: List<MediaItem>, startIndex: Int, startPositionMs: Long): MediaItemsWithStartPosition {

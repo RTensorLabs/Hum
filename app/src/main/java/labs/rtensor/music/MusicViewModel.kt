@@ -64,7 +64,7 @@ import labs.rtensor.music.playback.AudioProcessingState
 import labs.rtensor.music.playback.CatalogueTrackCache
 import labs.rtensor.music.playback.LibraryQueueEdits
 import labs.rtensor.music.playback.PlayerTransport
-import labs.rtensor.music.playback.RadioQueue
+import labs.rtensor.music.playback.QueueKeeper
 import labs.rtensor.music.sources.*
 import labs.rtensor.music.recommendations.RecommendationEngine
 import labs.rtensor.music.spotify.SpotifyRecommendations
@@ -196,6 +196,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val sources = PlaybackSources.get(application)
     private val spotify = SpotifyRecommendations(application)
     private val spotifyMatches = SpotifyTrackMatcher.get(application)
+    private val songRadio = labs.rtensor.music.recommendations.SongRadio({ mutable.value.recommendationEngine }, youtube, spotifyMatches, spotify::radio)
     private var recommendationRevision = 0L
     private val collectionHistory = CollectionBrowsingHistory()
     private var collectionOffset: Int? = null
@@ -232,7 +233,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var feedRevision = 0L
     private var collectionJob: Job? = null
     private var exploreJob: Job? = null
-    private var radio: RadioQueue? = null
     private var forYouJob: Job? = null
     private var mastersJob: Job? = null
     private var historyRevision = 0L
@@ -260,7 +260,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             syncPlayer(includeQueue = true)
-            radio?.followCurrent()
             mutable.update { it.copy(error = null, errorDiagnostic = "") }
         }
         override fun onPlayerError(error: PlaybackException) {
@@ -290,6 +289,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         AudioPipeline.selectProcessing(library.processedAudio)
+        viewModelScope.launch { QueueKeeper.status.collect { radio -> mutable.update { it.copy(radioLoading = radio.loading, radioError = radio.error) } } }
         viewModelScope.launch {
             val before = labs.rtensor.music.playback.UnplayableSongs.last.value
             labs.rtensor.music.playback.UnplayableSongs.last.collect { song ->
@@ -400,9 +400,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun attachController(c: MediaController) {
         controller = c
-        radio = RadioQueue(c, viewModelScope, enabled = { mutable.value.autoplay && c.repeatMode != Player.REPEAT_MODE_ALL }, fetch = ::providerRadio,
-            mediaItem = ::mediaItem, status = { loading, error -> mutable.update { it.copy(radioLoading = loading, radioError = error) } },
-            providerLabel = { mutable.value.recommendationEngine.label })
         c.addListener(listener)
         library.reconcileImports((0 until c.mediaItemCount).mapNotNull { index ->
             catalogueCache.read(c.getMediaItemAt(index).mediaMetadata.extras?.getString("catalogue_track"))
@@ -423,7 +420,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun controllerLost(c: MediaController) {
         if (controller !== c) return
         c.removeListener(listener)
-        radio?.reset(); radio = null
         controller = null; controllerFuture = null
         mutable.update { it.copy(playerReady = false, playing = false, buffering = false) }
         // The service stopped or was killed; bind again so the controls keep working.
@@ -595,16 +591,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         feedJob?.cancel(); exploreJob?.cancel(); forYouJob?.cancel()
         mutable.update { it.copy(feed = emptyList(), feedContinuations = emptyList(), feedPage = 0, feedAppending = false, feedMore = emptyList(), feedEnded = false, homeFilters = emptyList(), homeFilter = null, explore = emptyList(), forYou = emptyList(), feedHasMore = false,
             feedError = null, exploreError = null, feedBusy = false, exploreBusy = false, forYouBusy = false) }
-        radio?.changeProvider()
+        QueueKeeper.changeProvider()
         refreshFeed(); refreshExplore(); refreshForYou()
     }
-    private suspend fun providerRadio(seed: Track, exclude: Collection<String> = emptyList()): List<Track> =
-        if (mutable.value.recommendationEngine != RecommendationEngine.SPOTIFY) youtube.radio(spotifyMatches.resolve(seed), exclude)
-        else {
-            // Spotify has no mix for songs it does not carry; the music goes on with YouTube's for that song.
-            val songs = try { spotify.radio(seed, exclude) } catch (e: SpotifyCatalogueException) { if (e.code == "NO_RADIO") emptyList() else throw e }
-            songs.ifEmpty { youtube.radio(spotifyMatches.resolve(seed), exclude) }
-        }
     fun beginSpotifySignIn() { spotify.connecting() }
     /** Every way out of Spotify sign-in leaves a result in Settings: connected, or a reason. */
     fun completeSpotifySignIn(success: Boolean, problem: String? = null) {
@@ -641,7 +630,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // Choosing or forgetting a Google profile also signs YouTube out. Without a YouTube
         // account there is nothing to remove, so the current song and queue keep playing.
         if (!youtubeSignOutNeeded(mutable.value.account, youtube.runtime.hasSession())) return
-        radio?.reset()
+        QueueKeeper.reset()
         controller?.stop(); controller?.clearMediaItems()
         mutablePosition.value = 0
         mutable.update { it.copy(current = null, queue = emptyList(), queueIndex = -1, positionMs = 0, durationMs = 0, error = null, errorDiagnostic = "") }
@@ -845,18 +834,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val items = ordered.map(::mediaItem)
         mutablePosition.value = startPositionMs
         mutable.update { it.copy(current = track, loadingTrack = null, error = null, errorDiagnostic = "", queue = ordered, queueIndex = selectedIndex, positionMs = startPositionMs, durationMs = 0) }
-        radio?.reset()
+        // The player adds the rest of a long list, or radio after its last song, by itself.
+        QueueKeeper.expect(items, if (ordered === part && part.size < list.size) list.subList(queueStart(list, track) + part.size, list.size) else emptyList())
         c.setMediaItems(items, selectedIndex, startPositionMs)
-        radio?.follow(if (ordered === part && part.size < list.size) list.subList(queueStart(list, track) + part.size, list.size) else emptyList(), after = part.lastOrNull())
         c.prepare()
         c.play()
-        // A single song starts radio from the selected recommendation provider.
-        if (ordered.size == 1) radio?.request(force = true)
     }
 
     private fun mediaItem(item: Track): MediaItem = labs.rtensor.music.playback.PlayableItems.build(item, route(item))
 
-    fun retryRadio() { radio?.retry() }
+    fun retryRadio() { QueueKeeper.retry() }
 
     /** Measure real listening time so history and recommendations reflect what was heard, not just tapped. */
     private fun trackListening(c: MediaController) {
@@ -906,7 +893,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         forYouJob = viewModelScope.launch {
             mutable.update { it.copy(forYouBusy = true) }
             try {
-                val pools = seeds.map { seed -> async { runCatching { providerRadio(seed) }.getOrElse { e -> if (e is CancellationException) throw e; emptyList() } } }.awaitAll()
+                val pools = seeds.map { seed -> async { runCatching { songRadio.after(seed) }.getOrElse { e -> if (e is CancellationException) throw e; emptyList() } } }.awaitAll()
                 val mix = if (engine == RecommendationEngine.SPOTIFY) pools.flatten().distinctBy(Track::libraryKey).take(25)
                     else withContext(Dispatchers.Default) { Recommender.mix(pools, mutable.value.playEvents) }
                 if (revision == recommendationRevision) mutable.update { it.copy(forYou = mix, forYouBusy = false) }
@@ -1131,7 +1118,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun autoplay(value: Boolean) {
         library.autoplay = value; mutable.update { it.copy(autoplay = value) }
-        if (value) radio?.request() else radio?.reset()
+        if (value) QueueKeeper.request() else QueueKeeper.reset()
     }
     fun trackHistory(value: Boolean) { library.trackHistory = value; if (!value) listen = null; mutable.update { it.copy(trackHistory = value) } }
     /** Explicit queue choices preserve the current audio and take precedence over generated radio. */
@@ -1181,7 +1168,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             else -> Player.REPEAT_MODE_OFF
         }
         syncPlayer()
-        if (c.repeatMode != Player.REPEAT_MODE_ALL) radio?.request()
     }
     fun startRadio(track: Track) {
         if (track.source == Source.LOCAL) { actionMessage("Choose a catalogue song to start radio."); return }
@@ -1303,7 +1289,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        radio?.reset()
         spotify.close()
         finishListen(final = true)
         // Also commit a pending clear/remove if there was no active listen.
@@ -1335,7 +1320,7 @@ internal fun playbackErrorMessage(error: PlaybackException): String = when (erro
     else -> "Playback stopped. Check your connection and tap Retry to refresh the audio link."
 }
 
-/** The player holds 100 songs. From a longer list it takes the part around the song that was tapped; [RadioQueue.follow] adds the rest as it plays. */
+/** The player holds 100 songs. From a longer list it takes the part around the song that was tapped; [RadioQueue.expect] adds the rest as it plays. */
 internal fun queueAround(queue: List<Track>, track: Track, limit: Int = 100): List<Track> {
     if (queue.size <= limit) return queue
     return queueStart(queue, track, limit).let { queue.subList(it, it + limit) }
