@@ -21,6 +21,15 @@
       },
       "versions": [
         {
+          "version": "0.1.1",
+          "buildVersion": "2",
+          "date": "2026-12-24",
+          "localizedDescription": "Spotify playlists and albums are listed newest first.",
+          "downloadURL": "https://github.com/RTensorLabs/Hum/releases/download/v0.1.1-ios/Hum.ipa",
+          "size": 574263,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.1.0",
           "buildVersion": "1",
           "date": "2026-12-24",

@@ -1,6 +1,6 @@
 # Hum for iPhone
 
-Version 0.1.0, iOS 17 or later. UIKit around one web view, sharing the Mac app's player, account code and
+Version 0.1.1, iOS 17 or later. UIKit around one web view, sharing the Mac app's player, account code and
 page logic, and Android's YouTube Music engine and Spotify catalogue.
 
 **This has not run on a real iPhone yet.** It is built with Xcode 27.3 and was tried in the iOS 27.3 simulator,
