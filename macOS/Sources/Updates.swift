@@ -36,7 +36,7 @@ final class Updates {
     /// Percent downloaded while an update is on its way.
     var progress: Int? { didSet { if progress != oldValue { didChange?() } } }
     var didChange: (() -> Void)?
-    private let checkedKey = "HumCheckedForUpdate"
+    private var checked = Date.distantPast
     private static let interval: TimeInterval = 12 * 60 * 60
 
     init(feed: URL, read: @escaping (Data) throws -> Release) {
@@ -44,11 +44,10 @@ final class Updates {
         self.read = read
     }
 
-    /// Now and then by itself; a failure then stays quiet, since the listener did not ask.
+    /// When Hum opens and now and then after that; a failure then stays quiet, since the listener did not ask.
     func checkIfDue() {
-        let last = UserDefaults.standard.object(forKey: checkedKey) as? Date ?? .distantPast
         // A date in the future comes from a clock that was wrong.
-        if abs(last.timeIntervalSinceNow) > Self.interval { check(quiet: true) }
+        if abs(checked.timeIntervalSinceNow) > Self.interval { check(quiet: true) }
     }
 
     func check(quiet: Bool = false) {
@@ -60,7 +59,7 @@ final class Updates {
             defer { checking = false; didChange?() }
             do {
                 let found = try read(try await Self.load(feed))
-                UserDefaults.standard.set(Date(), forKey: checkedKey)
+                checked = Date()
                 release = AppVersion.installed.map { found.version > $0 } == true ? found : nil
                 if release == nil { message = "You’re up to date." }
             } catch {
