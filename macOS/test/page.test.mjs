@@ -591,9 +591,11 @@ test('Settings shows a newer Hum, installs it on request and says what went wron
   app.run('actions.checkUpdate()');
   assert.equal(app.posts.at(-1).action, 'checkUpdate');
 
+  app.run('settingsSection = "playback"');
   app.run('go("home"); humUI.updateStatus({installed: "0.1.0", available: "0.2.0", notes: "Better <b>sound</b>.", checking: false, progress: null, message: ""})');
   assert.equal(app.$('win').classList.contains('has-update'), true);
   assert.match(app.$('toast').textContent, /0\.2\.0 is available/);
+  assert.equal(app.run('settingsSection'), 'about', 'Settings opens on the update');
   assert.match(about(), /Hum 0\.2\.0 is available[^]*Better &lt;b&gt;sound&lt;\/b&gt;\.[^]*You have 0\.1\.0/);
   app.run('actions.installUpdate({})');
   assert.equal(app.posts.at(-1).action, 'installUpdate');

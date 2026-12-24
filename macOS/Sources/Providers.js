@@ -171,8 +171,11 @@ window.humUI.updateStatus = status => {
   const news = status.available && status.available !== update.available;
   update = {...update, ...status};
   $("win").classList.toggle("has-update", !!update.available);
-  if (view === "settings") { if (settingsSection === "about") renderPage(); }
-  else if (news) notify("Hum " + update.available + " is available. Open Settings to update.");
+  if (view === "settings" && settingsSection === "about") renderPage();
+  else if (news) {
+    if (view !== "settings") settingsSection = "about";
+    notify("Hum " + update.available + " is available. Open Settings to update.");
+  }
 };
 window.humUI.pickRecording = (item, candidates) => {
   const match = matching.closest(item, candidates);
