@@ -128,13 +128,21 @@ final class AudioCache {
         return (data, size)
     }
 
-    /// Fetches parts of a song for `OpusStream`.
-    func source(_ url: URL, userAgent: String?) -> OpusStream.Fetch {
-        let session = session
-        return { range in
-            let (data, size) = try await Self.part(Int64(range.lowerBound)..<Int64(range.upperBound), of: url, userAgent: userAgent, session: session)
-            return (data, Int(size))
-        }
+    /// One part of a song of known length, asked for like Android and YouTube's own web player do.
+    func part(_ range: Range<Int>, of url: URL, length: Int, userAgent: String?) async throws -> Data {
+        guard var link = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
+        let range = range.clamped(to: 0..<length)
+        // The signed query stays as it is, byte for byte.
+        let query = (link.percentEncodedQuery ?? "").split(separator: "&").filter { !$0.hasPrefix("range=") }
+        link.percentEncodedQuery = (query + ["range=\(range.lowerBound)-\(range.upperBound - 1)"]).joined(separator: "&")
+        guard let place = link.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: place)
+        if let userAgent { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 || status == 206 else { throw OpusStream.Failure.refused(status) }
+        guard data.count == range.count else { throw URLError(.networkConnectionLost) }
+        return data
     }
 
     private nonisolated static func download(_ url: URL, userAgent: String?, to partial: URL, session: URLSession) async -> Bool {
