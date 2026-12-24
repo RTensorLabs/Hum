@@ -6,6 +6,7 @@ import WebKit
 final class HumApp: NSObject, NSApplicationDelegate {
     private let appleMusic = AppleMusicPlayer()
     private var bridge: PlayerBridge!
+    private let updater = MacUpdater()
     private var window: NSWindow!
     private var webView: WKWebView!
 
@@ -32,7 +33,10 @@ final class HumApp: NSObject, NSApplicationDelegate {
         }
         bridge = PlayerBridge(pageURL: pageURL, player: LocalPlayer())
         bridge.platformAction = { [weak self] action, command in self?.perform(action, command) ?? false }
-        bridge.pageLoaded = { [weak self] in self?.publishFullScreen() }
+        bridge.pageLoaded = { [weak self] in
+            self?.publishFullScreen()
+            self?.publishUpdate()
+        }
         bridge.onScreen = { [weak self] in self?.window.isVisible ?? false }
         bridge.morePositions = { [weak self] in ["appleMusicPosition": self?.appleMusic.position ?? 0] }
         appleMusic.didChange = { [weak self] in
@@ -45,6 +49,8 @@ final class HumApp: NSObject, NSApplicationDelegate {
                 arguments: ["item": item, "candidates": candidates], in: nil, contentWorld: .page) as? Int
         }
         appleMusic.didEnd = { [weak self] id in self?.bridge.send("appleMusicEnded", ["videoId": id]) }
+        updater.updates.didChange = { [weak self] in self?.publishUpdate() }
+        updater.start()
         installMenu()
         createWindow()
         window.makeKeyAndOrderFront(nil)
@@ -84,6 +90,7 @@ final class HumApp: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About Hum", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Hum", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -121,6 +128,12 @@ final class HumApp: NSObject, NSApplicationDelegate {
         if bridge.ready { webView.evaluateJavaScript("go('settings')") }
     }
 
+    @objc private func checkForUpdates() {
+        window.makeKeyAndOrderFront(nil)
+        if bridge.ready { webView.evaluateJavaScript("actions.settingsSection({id: 'about'}); go('settings')") }
+        updater.updates.check()
+    }
+
     @objc private func importAudio() {
         if !window.isVisible { window.makeKeyAndOrderFront(nil) }
         bridge.player.importFiles()
@@ -135,6 +148,8 @@ final class HumApp: NSObject, NSApplicationDelegate {
         bridge.player.flushPendingChanges()
     }
 
+    private func publishUpdate() { bridge.send("updateStatus", updater.updates.snapshot) }
+
     private func publishFullScreen() {
         bridge.send("fullScreen", ["on": window.styleMask.contains(.fullScreen)])
     }
@@ -143,6 +158,8 @@ final class HumApp: NSObject, NSApplicationDelegate {
     private func perform(_ action: String, _ command: [String: Any]) -> Bool {
         switch action {
         case "import": importAudio()
+        case "checkUpdate": updater.updates.check()
+        case "installUpdate": updater.install()
         case "appearance":
             let theme = command["theme"] as? String
             window.appearance = theme == "light" ? NSAppearance(named: .aqua)

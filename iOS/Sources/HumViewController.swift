@@ -7,6 +7,7 @@ final class HumViewController: UIViewController {
     private var audio: AudioSession?
     private var webView: WKWebView?
     private var visible = true
+    private let updater = PhoneUpdater()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -34,6 +35,9 @@ final class HumViewController: UIViewController {
         let audio = AudioSession(bridge: bridge)
         bridge.platformAction = { [weak self] action, command in self?.perform(action, command) ?? false }
         bridge.onScreen = { [weak self] in self?.visible ?? false }
+        bridge.pageLoaded = { [weak self] in self?.publishUpdate() }
+        updater.updates.didChange = { [weak self] in self?.publishUpdate() }
+        updater.updates.checkIfDue()
         self.bridge = bridge
         self.audio = audio
 
@@ -63,7 +67,12 @@ final class HumViewController: UIViewController {
     func enterForeground() {
         visible = true
         bridge?.publishPosition()
+        updater.updates.checkIfDue()
+        // SideStore may have been installed or removed meanwhile.
+        publishUpdate()
     }
+
+    private func publishUpdate() { bridge?.send("updateStatus", updater.snapshot) }
 
     func enterBackground() {
         visible = false
@@ -76,6 +85,8 @@ final class HumViewController: UIViewController {
         case "appearance":
             let theme = command["theme"] as? String
             view.window?.overrideUserInterfaceStyle = theme == "light" ? .light : theme == "dark" ? .dark : .unspecified
+        case "checkUpdate": updater.updates.check()
+        case "installUpdate": updater.install(with: command["id"] as? String ?? "")
         case "canvas":
             if let text = command["color"] as? String, let color = UIColor(hex: text) {
                 view.backgroundColor = color

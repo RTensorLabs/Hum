@@ -23,6 +23,8 @@ targets:
           - PlayerBridge.swift
           - ProviderRuntime.swift
           - OnlinePlayer.swift
+          - OpusStream.swift
+          - Updates.swift
           - AudioCache.swift
           - NowPlaying.swift
           - LocalPlayer.swift

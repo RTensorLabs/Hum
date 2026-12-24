@@ -41,6 +41,8 @@ h1, h2, h3 { font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
 .gear { margin-left: auto; }
 [data-page="search"] .gear { margin-left: 0; }
 [data-page="search"] .top { padding-left: 14px; }
+.has-update .gear { position: relative; }
+.has-update .gear::after { content: ""; position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .in-settings .gear { visibility: hidden; }
 .ib { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; color: var(--ink2); }
 .ib svg { width: 22px; height: 22px; }

@@ -8,6 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		12CC3862D09B859EC7186A20 /* SurroundPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045B15E52CC4BC0878797FE4 /* SurroundPlayback.swift */; };
+		19F94321FEEAB4E7FD287714 /* OpusStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8A4DE7101BFD2B7FE0FCA46 /* OpusStream.swift */; };
+		251867A6E2477643B90ABC9A /* PhoneUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4560B29CBF85773842629FD /* PhoneUpdater.swift */; };
+		5BCC600C91335AD71591578B /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28D949FDE7FB80247E2EA238 /* Updates.swift */; };
 		6F6C55AAE8D53E7C8A518CD1 /* PlayerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 320226D74E8B76988C3FCC8C /* PlayerBridge.swift */; };
 		7802E426E244F0B0367B9EBC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 786C2D86AC7B7FBA6DCD5861 /* Assets.xcassets */; };
 		7E6612839DF9D771E80DE575 /* NowPlaying.swift in Sources */ = {isa = PBXBuildFile; fileRef = B73A92C241CFDADF7AAC39A6 /* NowPlaying.swift */; };
@@ -27,6 +30,7 @@
 		045B15E52CC4BC0878797FE4 /* SurroundPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurroundPlayback.swift; sourceTree = "<group>"; };
 		175D3E0AC9A08CF76AB48209 /* Platform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
 		1D47A6CB95E1B3FD9C014A4A /* HumPhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumPhoneApp.swift; sourceTree = "<group>"; };
+		28D949FDE7FB80247E2EA238 /* Updates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updates.swift; sourceTree = "<group>"; };
 		320226D74E8B76988C3FCC8C /* PlayerBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBridge.swift; sourceTree = "<group>"; };
 		4C3546195DCFD46DBCBBD263 /* CatalystPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalystPreview.swift; sourceTree = "<group>"; };
 		59404342B6602248EA3B457B /* HumViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumViewController.swift; sourceTree = "<group>"; };
@@ -36,8 +40,10 @@
 		80D44ACF14802152DD55DFC6 /* OnlinePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlinePlayer.swift; sourceTree = "<group>"; };
 		85E00C5665025448324403FC /* LocalPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPlayer.swift; sourceTree = "<group>"; };
 		ABF30F87992DEC2F8A417521 /* Web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Web; sourceTree = SOURCE_ROOT; };
+		B4560B29CBF85773842629FD /* PhoneUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneUpdater.swift; sourceTree = "<group>"; };
 		B73A92C241CFDADF7AAC39A6 /* NowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlaying.swift; sourceTree = "<group>"; };
 		CCAC43722DF2B45D38FF8AAA /* AudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSession.swift; sourceTree = "<group>"; };
+		D8A4DE7101BFD2B7FE0FCA46 /* OpusStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpusStream.swift; sourceTree = "<group>"; };
 		E905F33858C2814E4D672D76 /* AudioCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCache.swift; sourceTree = "<group>"; };
 		F3A4D7FAE236E43E5084B65D /* StereoDownmix.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoDownmix.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -70,6 +76,7 @@
 				4C3546195DCFD46DBCBBD263 /* CatalystPreview.swift */,
 				1D47A6CB95E1B3FD9C014A4A /* HumPhoneApp.swift */,
 				59404342B6602248EA3B457B /* HumViewController.swift */,
+				B4560B29CBF85773842629FD /* PhoneUpdater.swift */,
 				175D3E0AC9A08CF76AB48209 /* Platform.swift */,
 			);
 			path = Sources;
@@ -82,10 +89,12 @@
 				85E00C5665025448324403FC /* LocalPlayer.swift */,
 				B73A92C241CFDADF7AAC39A6 /* NowPlaying.swift */,
 				80D44ACF14802152DD55DFC6 /* OnlinePlayer.swift */,
+				D8A4DE7101BFD2B7FE0FCA46 /* OpusStream.swift */,
 				320226D74E8B76988C3FCC8C /* PlayerBridge.swift */,
 				6231B976B84A77285AEB9A1D /* ProviderRuntime.swift */,
 				F3A4D7FAE236E43E5084B65D /* StereoDownmix.swift */,
 				045B15E52CC4BC0878797FE4 /* SurroundPlayback.swift */,
+				28D949FDE7FB80247E2EA238 /* Updates.swift */,
 			);
 			name = "Shared with the Mac app";
 			path = Sources;
@@ -208,11 +217,14 @@
 				BCF774B172BBD5ED0A6D3A3B /* LocalPlayer.swift in Sources */,
 				7E6612839DF9D771E80DE575 /* NowPlaying.swift in Sources */,
 				E4B0271DD45D60DC355D11A0 /* OnlinePlayer.swift in Sources */,
+				19F94321FEEAB4E7FD287714 /* OpusStream.swift in Sources */,
+				251867A6E2477643B90ABC9A /* PhoneUpdater.swift in Sources */,
 				EED8675C2B96D432FCA3889C /* Platform.swift in Sources */,
 				6F6C55AAE8D53E7C8A518CD1 /* PlayerBridge.swift in Sources */,
 				933CE9522D051CAC94730383 /* ProviderRuntime.swift in Sources */,
 				D51FD2C9BEDC571A124FEE26 /* StereoDownmix.swift in Sources */,
 				12CC3862D09B859EC7186A20 /* SurroundPlayback.swift in Sources */,
+				5BCC600C91335AD71591578B /* Updates.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
