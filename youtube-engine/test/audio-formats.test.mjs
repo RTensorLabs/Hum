@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { codecOf, describeFormat, rankAudioFormats, playbackStages, hasKnownSpeakerLayout } from '../src/audio-formats.mjs';
+import { codecOf, playsOnApple, describeFormat, rankAudioFormats, playbackStages, hasKnownSpeakerLayout } from '../src/audio-formats.mjs';
 
 const opus = (extra = {}) => ({ itag: 251, mime_type: 'audio/webm; codecs="opus"', bitrate: 160_000, average_bitrate: 135_000,
   audio_quality: 'AUDIO_QUALITY_MEDIUM', audio_sample_rate: 48000, audio_channels: 2, has_audio: true, ...extra });
@@ -127,4 +127,13 @@ test('a forced retry after a media rejection skips the rejected route and keeps 
   assert.deepEqual(forced.map(s => s.map(([c, v]) => c + (v ? ':proof' : ''))), [['YTMUSIC:proof', 'WEB:proof'], ['VISIONOS', 'VISIONOS_MUSIC', 'WEB_EMBEDDED']]);
   const plain = playbackStages({ signedIn: true, skip });
   assert.deepEqual(plain[0], [['WEB', false]]);
+});
+
+test('the Mac and iPhone apps get the best audio they can play', () => {
+  const surround = opus({ itag: 327, audio_channels: 6 }), dolby = { ...aac(), itag: 380, mime_type: 'audio/mp4; codecs="ac-3"' };
+  const pick = wanted => rankAudioFormats([surround, dolby, aac(), opus()].filter(f => playsOnApple(f, wanted))).map(f => f.itag);
+  assert.deepEqual(pick('opus'), [251, 140]);
+  assert.deepEqual(pick('aac'), [140]);
+  const premium = aac({ itag: 141, bitrate: 256_000, average_bitrate: 256_000, audio_quality: 'AUDIO_QUALITY_HIGH' });
+  assert.equal(rankAudioFormats([opus(), premium].filter(f => playsOnApple(f, 'opus')))[0].itag, 141);
 });

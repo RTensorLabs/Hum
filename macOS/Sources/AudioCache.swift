@@ -2,8 +2,8 @@ import AVFoundation
 import Foundation
 
 /// Played and prefetched YouTube Music audio, kept on disk like Android's 128 MB playback cache.
-/// A song is written to a `.part` file and only renamed to `<id>.m4a` once every byte has arrived,
-/// so a cached file is always complete. Least recently played songs are evicted first.
+/// A song is written to a `.part` file and only renamed to `<id>.webm` (Opus) or `<id>.m4a` (AAC, for songs without
+/// Opus) once every byte has arrived, so a cached file is always complete. Least recently played songs are evicted first.
 @MainActor
 final class AudioCache {
     nonisolated static let limit: Int64 = 256 * 1024 * 1024
@@ -19,7 +19,9 @@ final class AudioCache {
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         directory = caches.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.rtensorlabs.hum.mac")
-            .appendingPathComponent("playback-audio", isDirectory: true)
+            .appendingPathComponent("songs", isDirectory: true)
+        // Until 0.1.13 every song was kept as AAC, also those with better audio; they are fetched again.
+        try? FileManager.default.removeItem(at: directory.deletingLastPathComponent().appendingPathComponent("playback-audio"))
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
@@ -34,20 +36,20 @@ final class AudioCache {
         id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil
     }
 
-    private func file(_ id: String) -> URL { directory.appendingPathComponent(id + ".m4a") }
+    private func file(_ id: String, _ type: String) -> URL { directory.appendingPathComponent(id + "." + type) }
+    private func saved(_ id: String) -> URL? {
+        guard Self.valid(id) else { return nil }
+        return ["webm", "m4a"].map { file(id, $0) }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
 
     /// The complete cached song, marked as just played.
     func cached(_ id: String) -> URL? {
-        guard Self.valid(id) else { return nil }
-        let url = file(id)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard let url = saved(id) else { return nil }
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
         return url
     }
 
-    func isCached(_ id: String) -> Bool {
-        Self.valid(id) && FileManager.default.fileExists(atPath: file(id).path)
-    }
+    func isCached(_ id: String) -> Bool { saved(id) != nil }
 
     func isDownloading(_ id: String) -> Bool { downloads[id] != nil }
 
@@ -63,18 +65,35 @@ final class AudioCache {
     }
 
     func remove(_ id: String) {
-        guard Self.valid(id) else { return }
         cancel(id)
-        try? FileManager.default.removeItem(at: file(id))
+        while let url = saved(id), (try? FileManager.default.removeItem(at: url)) != nil {}
+    }
+
+    /// A place for a song that downloads as it plays; `keep` takes it over once it is complete.
+    func partial(_ id: String) -> URL? {
+        guard Self.valid(id) else { return nil }
+        downloadCount += 1
+        return file("\(id).\(downloadCount)", "part")
+    }
+
+    func keep(_ id: String, _ partial: URL) {
+        let size = (try? partial.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        let target = file(id, "webm")
+        try? FileManager.default.removeItem(at: target)
+        guard size > 0, size <= Self.limit / 4, (try? FileManager.default.moveItem(at: partial, to: target)) != nil else {
+            try? FileManager.default.removeItem(at: partial)
+            return
+        }
+        evict(keeping: target)
     }
 
     /// Download a resolved stream in the background. A second request for the same song is ignored.
     func store(_ id: String, from url: URL, userAgent: String?) {
         guard Self.valid(id), downloads[id] == nil, !isCached(id) else { return }
-        let target = file(id)
+        let target = file(id, "m4a")
         downloadCount += 1
         let number = downloadCount
-        let partial = directory.appendingPathComponent("\(id).\(number).part")
+        let partial = file("\(id).\(number)", "part")
         let session = session
         let task = Task.detached(priority: .utility) {
             await AudioCache.download(url, userAgent: userAgent, to: partial, session: session)
@@ -92,12 +111,32 @@ final class AudioCache {
         try? FileManager.default.removeItem(at: target)
         do {
             try FileManager.default.moveItem(at: partial, to: target)
-            evict(keeping: id)
+            evict(keeping: target)
             didStore?(id, target)
         } catch { try? FileManager.default.removeItem(at: partial) }
     }
 
     /// Ranged requests, the way YouTube's own players fetch audio; one unranged request is throttled.
+    private nonisolated static func part(_ range: Range<Int64>, of url: URL, userAgent: String?, session: URLSession) async throws -> (Data, Int64) {
+        var request = URLRequest(url: url)
+        request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
+        if let userAgent { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 206, let place = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range"),
+              let size = place.split(separator: "/").last.flatMap({ Int64($0) }), size > 0 else { throw OpusStream.Failure.refused(status) }
+        return (data, size)
+    }
+
+    /// Fetches parts of a song for `OpusStream`.
+    func source(_ url: URL, userAgent: String?) -> OpusStream.Fetch {
+        let session = session
+        return { range in
+            let (data, size) = try await Self.part(Int64(range.lowerBound)..<Int64(range.upperBound), of: url, userAgent: userAgent, session: session)
+            return (data, Int(size))
+        }
+    }
+
     private nonisolated static func download(_ url: URL, userAgent: String?, to partial: URL, session: URLSession) async -> Bool {
         FileManager.default.createFile(atPath: partial.path, contents: nil)
         guard let handle = try? FileHandle(forWritingTo: partial) else { return false }
@@ -106,14 +145,8 @@ final class AudioCache {
         var total: Int64?
         while total == nil || offset < total! {
             if Task.isCancelled { return false }
-            var request = URLRequest(url: url)
-            request.setValue("bytes=\(offset)-\(offset + chunk - 1)", forHTTPHeaderField: "Range")
-            if let userAgent { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
-            guard let (data, response) = try? await session.data(for: request),
-                  let http = response as? HTTPURLResponse, http.statusCode == 206, !data.isEmpty,
-                  let range = http.value(forHTTPHeaderField: "Content-Range"),
-                  let size = range.split(separator: "/").last.flatMap({ Int64($0) }),
-                  size > 0, size <= limit / 4 else { return false }
+            guard let (data, size) = try? await part(offset..<offset + chunk, of: url, userAgent: userAgent, session: session),
+                  !data.isEmpty, size <= limit / 4 else { return false }
             total = size
             do { try handle.write(contentsOf: data) } catch { return false }
             offset += Int64(data.count)
@@ -121,17 +154,17 @@ final class AudioCache {
         return offset == total
     }
 
-    private func evict(keeping current: String) {
+    private func evict(keeping current: URL) {
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
         let files = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys)) ?? [])
-            .filter { $0.pathExtension == "m4a" }
+            .filter { $0.pathExtension != "part" }
             .compactMap { url -> (URL, Date, Int64)? in
                 guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
                 return (url, values.contentModificationDate ?? .distantPast, Int64(values.fileSize ?? 0))
             }
             .sorted { $0.1 < $1.1 }
         var used = files.reduce(0) { $0 + $1.2 }
-        for (url, _, size) in files where used > Self.limit && url != file(current) {
+        for (url, _, size) in files where used > Self.limit && url.lastPathComponent != current.lastPathComponent {
             try? FileManager.default.removeItem(at: url)
             used -= size
         }

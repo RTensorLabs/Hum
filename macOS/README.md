@@ -45,7 +45,10 @@ provider sign-in, then **Verify
 connection**. Spotify’s web catalogue integration depends on its current player
 and may require reconnecting.
 
-Hum plays compatible YouTube Music AAC streams in the Mac player. Up Next follows
+Hum plays YouTube Music’s Opus audio, the same as on Android, and AAC for recordings
+without it. Apple’s player cannot open WebM, so `OpusStream.swift` shows it the same
+packets as an MP4 file while they download; the comment in `macOS/test/OpusStreamTest.swift`
+says how to test that. Up Next follows
 the loaded songs in the selected list. Spotify songs use a matching local file
 or YouTube Music recording when available. Timed lyrics and additional Android
 playback sources are pending on Mac.

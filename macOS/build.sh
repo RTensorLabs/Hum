@@ -65,7 +65,7 @@ fi
 
 xcrun swiftc -swift-version 5 -O -target "$arch-apple-macosx14.0" \
     ${dsp_flags[@]+"${dsp_flags[@]}"} Sources/HumApp.swift Sources/LocalPlayer.swift Sources/StereoDownmix.swift \
-    Sources/OriginalDownmix.swift Sources/SurroundPlayback.swift Sources/ProviderRuntime.swift Sources/OnlinePlayer.swift \
+    Sources/OriginalDownmix.swift Sources/SurroundPlayback.swift Sources/ProviderRuntime.swift Sources/OnlinePlayer.swift Sources/OpusStream.swift \
     Sources/AudioCache.swift Sources/AppleMusicPlayer.swift Sources/NowPlaying.swift -o "$app/Contents/MacOS/Hum"
 # The hardened runtime keeps other software from loading code into Hum or reading its memory. The private library is
 # signed without a team, which only this exception lets the runtime load.

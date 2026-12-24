@@ -3,7 +3,7 @@ import Foundation
 
 @MainActor
 final class OnlinePlayer {
-    private typealias Stream = (url: URL, path: String, userAgent: String?)
+    private typealias Stream = (url: URL, path: String, userAgent: String?, opus: Bool)
 
     private let providers: ProviderRuntime
     private let player = AVPlayer()
@@ -13,6 +13,10 @@ final class OnlinePlayer {
     private var nextPrefetchID: String?
     private var prefetched: (id: String, stream: Stream, expires: Date)?
     private var fromCache = false
+    /// The current song's Opus audio, which is better than the AAC version; nil while it plays as AAC.
+    private var opus: OpusStream?
+    /// Songs whose Opus audio did not work here; they play as AAC.
+    private var aacOnly = Set<String>()
     /// Plays reach YouTube Music history (Recently Played) unless the listener turned history off.
     var reportsHistory = true
     private var statusObservation: NSKeyValueObservation?
@@ -65,6 +69,7 @@ final class OnlinePlayer {
     var duration: Double? {
         let reported = player.currentItem?.duration.seconds
         let item = reported.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        if opus != nil, let item { return item }
         if let id = videoID, let known = knownDurations[id] { return item.map { min($0, known) } ?? known }
         return item
     }
@@ -81,7 +86,7 @@ final class OnlinePlayer {
     }
 
     private func applyEndTime() {
-        guard let item = player.currentItem, let id = videoID, let known = knownDurations[id] else { return }
+        guard opus == nil, let item = player.currentItem, let id = videoID, let known = knownDurations[id] else { return }
         // A second of slack: YouTube rounds its metadata length to whole seconds.
         item.forwardPlaybackEndTime = CMTime(seconds: known + 1, preferredTimescale: 600)
     }
@@ -153,7 +158,7 @@ final class OnlinePlayer {
         if let prefetched, prefetched.id == id, prefetched.expires > Date() { return }
         cancelPrefetch()
         prefetchID = id
-        prefetchRequest = providers.youtubeRequest("resolve", args: ["videoId": id, "aacOnly": true, "rejectedPaths": [String]()]) { [weak self] result in
+        prefetchRequest = providers.youtubeRequest("resolve", args: ["videoId": id, "apple": wanted(id), "rejectedPaths": [String]()]) { [weak self] result in
             guard let self, self.prefetchID == id else { return }
             self.prefetchRequest = nil
             self.prefetchID = nil
@@ -238,9 +243,11 @@ final class OnlinePlayer {
         player.volume = Float(min(1, max(0, value)))
     }
 
+    private func wanted(_ id: String) -> String { aacOnly.contains(id) ? "aac" : "opus" }
+
     private func resolve(_ id: String) {
         startDeadline(seconds: 30) { [weak self] in self?.fail("YouTube Music took too long to find an audio stream.") }
-        request = providers.youtubeRequest("resolve", args: ["videoId": id, "aacOnly": true, "rejectedPaths": rejectedPaths]) { [weak self] result in
+        request = providers.youtubeRequest("resolve", args: ["videoId": id, "apple": wanted(id), "rejectedPaths": rejectedPaths]) { [weak self] result in
             guard let self, self.videoID == id else { return }
             self.request = nil
             self.deadline?.cancel()
@@ -262,19 +269,30 @@ final class OnlinePlayer {
     }
 
     private static func stream(_ result: [String: Any]) -> Stream? {
-        guard result["mimeType"] as? String == "audio/mp4",
+        guard let type = result["mimeType"] as? String, ["audio/mp4", "audio/webm"].contains(type),
               let location = result["url"] as? String, let url = URL(string: location), url.scheme == "https",
               url.user == nil, url.password == nil, url.port == nil || url.port == 443,
               url.host?.hasSuffix(".googlevideo.com") == true, url.path == "/videoplayback",
               let path = result["playbackPath"] as? String else { return nil }
         let headers = result["headers"] as? [String: String] ?? [:]
-        return (url, path, headers["User-Agent"])
+        return (url, path, headers["User-Agent"], type == "audio/webm")
     }
 
     private func prepare(_ stream: Stream) {
         guard let videoID else { return }
         self.path = stream.path
         fromCache = false
+        if stream.opus {
+            // The part files are made and named by the cache, which also takes over the finished song.
+            guard let file = cache.partial(videoID), let song = OpusStream(file: file, fetch: cache.source(stream.url, userAgent: stream.userAgent),
+                                                                           complete: { [weak self] in self?.cache.keep(videoID, $0) }) else {
+                playAsAAC(videoID)
+                return
+            }
+            opus = song
+            start(song.asset)
+            return
+        }
         let options = stream.userAgent.map { [AVURLAssetHTTPUserAgentKey: $0] } ?? [:]
         start(AVURLAsset(url: stream.url, options: options))
         // The same signed URL fills the disk cache, so the next play of this song needs no network.
@@ -284,10 +302,25 @@ final class OnlinePlayer {
     private func startCached(_ url: URL) {
         clearItem()
         fromCache = true
+        if url.pathExtension == "webm" {
+            guard let videoID, let song = OpusStream(saved: url) else {
+                if let videoID { cache.remove(videoID); fromCache = false; resolve(videoID) }
+                return
+            }
+            opus = song
+            start(song.asset)
+            return
+        }
         if let videoID, let seconds = Self.headerDuration(of: url) {
             knownDurations[videoID] = seconds
         }
         start(AVURLAsset(url: url))
+    }
+
+    private func playAsAAC(_ id: String) {
+        aacOnly.insert(id)
+        clearItem()
+        resolve(id)
     }
 
     private func start(_ asset: AVURLAsset) {
@@ -396,6 +429,15 @@ final class OnlinePlayer {
             return
         }
         guard let path else { return }
+        if let opus {
+            // Only a refused link or a lost connection is worth another route; anything else is about the Opus audio itself.
+            switch opus.failure {
+            case .refused, .network: break
+            case .unsupported: playAsAAC(videoID); return
+            case nil where item.status == .failed || (!started && opus.hasAudio): playAsAAC(videoID); return
+            case nil: break
+            }
+        }
         if started {
             // The stream played, then dropped (an expired link, a lost connection): fetch a fresh one
             // and carry on from the same place, a few times before giving up.
@@ -440,6 +482,8 @@ final class OnlinePlayer {
         endObservers.removeAll()
         player.pause()
         player.replaceCurrentItem(with: nil)
+        opus?.stop()
+        opus = nil
         started = false
         soughtBeforeStart = false
         waitingForAudio = false
