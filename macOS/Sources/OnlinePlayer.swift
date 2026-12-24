@@ -3,7 +3,12 @@ import Foundation
 
 @MainActor
 final class OnlinePlayer {
-    private typealias Stream = (url: URL, path: String, userAgent: String?, opus: Bool)
+    private struct Stream {
+        let url: URL, path: String, userAgent: String?, type: String
+        /// Which of YouTube's versions of the song this is, so that a fresh link can be for exactly the same bytes.
+        let format: Int, length: Int
+        var isOpus: Bool { type == "audio/webm" }
+    }
 
     private let providers: ProviderRuntime
     private let player = AVPlayer()
@@ -275,16 +280,18 @@ final class OnlinePlayer {
               url.host?.hasSuffix(".googlevideo.com") == true, url.path == "/videoplayback",
               let path = result["playbackPath"] as? String else { return nil }
         let headers = result["headers"] as? [String: String] ?? [:]
-        return (url, path, headers["User-Agent"], type == "audio/webm")
+        let length = result["contentLength"] as? Int ?? 0
+        guard type == "audio/mp4" || length > 0 else { return nil }
+        return Stream(url: url, path: path, userAgent: headers["User-Agent"], type: type, format: result["formatId"] as? Int ?? 0, length: length)
     }
 
     private func prepare(_ stream: Stream) {
         guard let videoID else { return }
         self.path = stream.path
         fromCache = false
-        if stream.opus {
+        if stream.isOpus {
             // The part files are made and named by the cache, which also takes over the finished song.
-            guard let file = cache.partial(videoID), let song = OpusStream(file: file, fetch: cache.source(stream.url, userAgent: stream.userAgent),
+            guard let file = cache.partial(videoID), let song = OpusStream(file: file, fetch: parts(of: videoID, stream),
                                                                            complete: { [weak self] in self?.cache.keep(videoID, $0) }) else {
                 playAsAAC(videoID)
                 return
@@ -303,8 +310,9 @@ final class OnlinePlayer {
         clearItem()
         fromCache = true
         if url.pathExtension == "webm" {
-            guard let videoID, let song = OpusStream(saved: url) else {
-                if let videoID { cache.remove(videoID); fromCache = false; resolve(videoID) }
+            guard let song = OpusStream(saved: url) else {
+                fromCache = false
+                if let videoID { cache.remove(videoID); resolve(videoID) }
                 return
             }
             opus = song
@@ -315,6 +323,49 @@ final class OnlinePlayer {
             knownDurations[videoID] = seconds
         }
         start(AVURLAsset(url: url))
+    }
+
+    /// Reads a song in parts. When YouTube refuses one, a fresh link to the same recording goes on from that very byte,
+    /// as on Android: by the same route once if the old link had worked so far, by another route otherwise.
+    private func parts(of id: String, _ stream: Stream) -> OpusStream.Fetch {
+        final class Link { var stream: Stream, worked = false, renewed = false; init(_ stream: Stream) { self.stream = stream } }
+        let link = Link(stream), cache = cache
+        return { @MainActor [weak self] range in
+            while true {
+                let current = link.stream
+                do {
+                    let data = try await cache.part(range, of: current.url, length: current.length, userAgent: current.userAgent)
+                    link.worked = true
+                    return (data, current.length)
+                } catch OpusStream.Failure.refused(let status) {
+                    try Task.checkCancellation()
+                    let sameRoute = link.worked && !link.renewed
+                    link.renewed = link.renewed || sameRoute
+                    guard let next = await self?.replacement(for: id, current, sameRoute: sameRoute) else { throw OpusStream.Failure.refused(status) }
+                    link.stream = next
+                }
+            }
+        }
+    }
+
+    private func replacement(for id: String, _ refused: Stream, sameRoute: Bool) async -> Stream? {
+        guard videoID == id, !rejectedPaths.contains(refused.path), rejectedPaths.count < 5 else { return nil }
+        if !sameRoute { rejectedPaths.append(refused.path) }
+        // Finding a route takes a moment; the player's own patience starts over.
+        if !started || waitingForAudio, let item = player.currentItem { startBufferDeadline(for: item) }
+        let result: [String: Any] = await withCheckedContinuation { waiting in
+            var answered = false
+            func answer(_ result: [String: Any]) { if !answered { answered = true; waiting.resume(returning: result) } }
+            let request = providers.youtubeRequest("resolve", args: ["videoId": id, "apple": "opus", "rejectedPaths": rejectedPaths, "requiredFormat":
+                ["formatId": refused.format, "mimeType": refused.type, "contentLength": refused.length]]) { answer($0) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(20))
+                if !answered { providers.cancelYouTubeRequest(request); answer([:]) }
+            }
+        }
+        guard videoID == id, let next = Self.stream(result), next.format == refused.format, next.length == refused.length else { return nil }
+        path = next.path
+        return next
     }
 
     private func playAsAAC(_ id: String) {
@@ -402,6 +453,8 @@ final class OnlinePlayer {
             }
         } else if started, wantsPlayback, player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
                   !waitingForAudio, let item = player.currentItem {
+            // The download already gave up and what had arrived is played: waiting longer brings nothing.
+            if opus?.failure != nil { retry(item); return }
             // AVPlayer waits without an error when a connection drops, so a long wait counts as a drop.
             waitingForAudio = true
             startBufferDeadline(for: item)
@@ -430,9 +483,14 @@ final class OnlinePlayer {
         }
         guard let path else { return }
         if let opus {
-            // Only a refused link or a lost connection is worth another route; anything else is about the Opus audio itself.
+            // A lost connection is tried again below; anything else is about the Opus audio itself.
             switch opus.failure {
-            case .refused, .network: break
+            case .network: break
+            case .refused:
+                // Every route to it was tried.
+                rejectedPaths.removeAll()
+                playAsAAC(videoID)
+                return
             case .unsupported: playAsAAC(videoID); return
             case nil where item.status == .failed || (!started && opus.hasAudio): playAsAAC(videoID); return
             case nil: break
