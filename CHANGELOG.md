@@ -2,6 +2,13 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.23 (versionCode 67)
+
+### Fixed
+- Library > Playlists shows your Spotify playlists, next to the phone’s and YouTube Music’s. Tap one to open it.
+- Spotify playlists and albums are listed newest first. They used to follow what was played last, which hid new ones.
+- The Playlists page asks for a new list each time you open it or come back to Hum.
+
 ## 0.4.0-beta.22 (versionCode 66)
 
 ### Fixed
