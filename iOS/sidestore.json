@@ -21,6 +21,15 @@
       },
       "versions": [
         {
+          "version": "0.1.2",
+          "buildVersion": "3",
+          "date": "2026-12-24",
+          "localizedDescription": "Songs play in YouTube Music's better quality. Hum now tells you when there is a new version.",
+          "downloadURL": "https://github.com/RTensorLabs/Hum/releases/download/v0.1.2-ios/Hum.ipa",
+          "size": 651755,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.1.1",
           "buildVersion": "2",
           "date": "2026-12-24",
