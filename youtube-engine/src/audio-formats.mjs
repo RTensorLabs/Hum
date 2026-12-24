@@ -28,6 +28,16 @@ export function codecOf(mimeType) {
 const positive = value => { const n = Number(value); return Number.isFinite(n) && n > 0 ? Math.round(n) : null; };
 const language = value => String(value || '').toLowerCase().split(/[-_]/)[0] || null;
 
+/**
+ * Can the Mac and iPhone apps play this format? AAC in an MP4 file always. `best: 'opus'` adds mono and stereo Opus,
+ * which those apps repackage themselves; `best: 'aac'` is for a recording where that did not work.
+ */
+export function playsOnApple(format, best) {
+  const mime = String(format.mime_type || ''), codec = codecOf(mime);
+  if (mime.startsWith('audio/mp4;')) return codec === 'aac' || codec === 'he-aac';
+  return best === 'opus' && mime.startsWith('audio/webm;') && codec === 'opus' && !(positive(format.audio_channels) > 2);
+}
+
 /** What YouTube itself says about a format; null where it says nothing. */
 export function describeFormat(format) {
   return {

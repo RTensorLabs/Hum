@@ -163,7 +163,8 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     assert(calls.some(c => c.path.endsWith('/player') && c.body.playbackContext.contentPlaybackContext.signatureTimestamp === 12345));
     playerMode = 'preferAac';
     assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw'})).mimeType, 'audio/webm');
-    assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw', aacOnly: true})).mimeType, 'audio/mp4');
+    assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw', apple: 'aac'})).mimeType, 'audio/mp4');
+    assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw', apple: 'opus'})).mimeType, 'audio/webm');
     playerMode = 'noLength'; assert.equal((await rpc('resolve', {videoId: 'jNQXAC9IVRw'})).contentLength, 1024);
     playerMode = 'cipher';
     const ciphered = await rpc('resolve', { videoId: 'jNQXAC9IVRw' });

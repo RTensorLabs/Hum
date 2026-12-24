@@ -8,7 +8,7 @@ import { nativeTransport } from './transport.mjs';
 import { readYtConfig, playerFailure } from './web-config.mjs';
 import { sidAuthorization } from './music-auth.mjs';
 import { proofBindings, delegatedAccount, contentBoundGvs as readsContentBinding } from './proof-bindings.mjs';
-import { rankAudioFormats, describeFormat, playbackStages, GUEST_CLIENTS } from './audio-formats.mjs';
+import { rankAudioFormats, describeFormat, playsOnApple, playbackStages, GUEST_CLIENTS } from './audio-formats.mjs';
 
 Log.setLevel(Log.Level.NONE);
 Platform.shim.server = true;
@@ -245,7 +245,7 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, pre
     throw failure(sabr ? 'SABR_UNSUPPORTED' : 'NO_AUDIO', sabr ? 'YouTube returned SABR-only audio. This build cannot play that transport yet.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS'}`);
   }
   const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId)
-    : preference.aacOnly ? formats.filter(f => f.mime_type?.startsWith('audio/mp4;') && /codecs="?mp4a\./i.test(f.mime_type))
+    : preference.apple ? formats.filter(f => playsOnApple(f, preference.apple))
     : formats;
   if (!compatible.length) throw failure(requiredFormat ? 'FORMAT_CHANGED' : 'FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
   // A pinned itag (seek / URL refresh) is already the chosen rendition; it is not re-ranked.
@@ -435,7 +435,7 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   // Signed in, the account's routes are preferred over a remembered guest route.
   const preferred = signedIn && preferredPath && GUEST_CLIENTS.includes(preferredPath.client) ? null : preferredPath;
   // A forced retry follows a media rejection: skip the path that produced the rejected URL.
-  const skip = (client, verified) => (verified && preference.aacOnly) || rejected.has(pathId(client, verified))
+  const skip = (client, verified) => (verified && preference.apple) || rejected.has(pathId(client, verified))
     || (preferred && preferred.client === client && preferred.verified === verified);
   if (preferred && !forceProof) {
     try { return await attempt(preferred.client, preferred.verified); }
@@ -530,7 +530,7 @@ globalThis.musicCall = async (id, method, args) => {
         result = await sharedResolve(api, args.videoId, !!args.forceProof, rejected, required,
           // The original audio, unless the listener chose a language or asked for audio description.
           { language: typeof args.audioLanguage === 'string' ? args.audioLanguage.slice(0, 16) : null,
-            audioDescription: args.audioDescription === true, aacOnly: args.aacOnly === true }); break;
+            audioDescription: args.audioDescription === true, apple: ['opus', 'aac'].includes(args.apple) ? args.apple : null }); break;
       }
       case 'confirm-playback': {
         if (!/^[A-Za-z0-9_-]{11}$/.test(args.videoId) || !PLAYBACK_PATHS.includes(args.playbackPath)) throw failure('OPERATION', 'Invalid playback confirmation.');
