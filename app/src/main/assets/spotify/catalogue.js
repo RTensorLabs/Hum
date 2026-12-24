@@ -77,7 +77,8 @@
     const artists = Array.isArray(declared) ? declared : [...(object.firstArtist?.items || []), ...(object.otherArtists?.items || [])];
     const artist = Array.isArray(artists) ? artists.map(a => a.profile?.name || a.name || '').filter(Boolean).join(', ') : '';
     return {id, kind, title: title.slice(0, 512), artist: artist.slice(0, 512), artwork: art(object),
-      durationMs: object.duration?.totalMilliseconds || object.duration_ms || object.trackDuration?.totalMilliseconds || 0};
+      durationMs: object.duration?.totalMilliseconds || object.duration_ms || object.trackDuration?.totalMilliseconds || 0,
+      ...(Number.isFinite(object.addedAt) ? {addedAt: object.addedAt} : {})};
   }
   function collect(root, wanted) {
     const out = [], seen = new Set(), todo = [root];
@@ -182,14 +183,19 @@
       rows = (page?.items || []).map(row => unwrap(row?.track));
     } else {
       const playlists = kind === 'playlist';
-      page = (await query('libraryV3', {filters: [playlists ? 'Playlists' : 'Albums'], order: null, textFilter: null,
+      const read = async order => (await query('libraryV3', {filters: [playlists ? 'Playlists' : 'Albums'], order, textFilter: null,
         features: [], limit, offset, flatten: playlists, folderUri: null, includeFoldersWhenFlattening: true,
         ...(playlists ? {} : {expandedFolders: []})}))?.me?.libraryV3;
-      rows = (page?.items || []).map(row => unwrap(row?.item));
+      // Left to itself Spotify sorts by what was played last, which buries a new playlist.
+      page = await read('Recently Added');
+      if (page?.__typename === 'LibraryInvalidSortOrderIdError') page = await read(null);
+      rows = (page?.items || []).map(row => ({...unwrap(row?.item), addedAt: Date.parse(row?.addedAt?.isoString) || 0}));
     }
     if (!Array.isArray(page?.items)) throw Error('CATALOGUE_UNAVAILABLE');
     const consumed = page.items.length;
-    return {items: rows.map(item).filter(value => value?.kind === kind),
+    // Pinned playlists and folders come ahead of Spotify's order; here the newest leads.
+    const items = rows.map(item).filter(value => value?.kind === kind).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+    return {items,
       nextOffset: consumed > 0 && Number(page.totalCount || 0) > offset + consumed ? offset + consumed : -1};
   }
   async function request(operation, args) {

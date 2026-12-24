@@ -208,6 +208,18 @@ test('the sidebar lists every playlist, 50 at a time and never without end', asy
   assert.match(app.$(phone ? 'page' : 'navs').innerHTML, /List 999</);
 });
 
+test('the newest Spotify playlist leads the sidebar whichever page it came on; YouTube keeps its order', async () => {
+  const spotify = [{items: [{id: 'a', title: 'Pinned', addedAt: 1}, {id: 'b', title: 'Older', addedAt: 5}], nextOffset: 50},
+    {items: [{id: 'c', title: 'Made today', addedAt: 9}], nextOffset: -1}];
+  const answers = {spotify: args => spotify[args.offset ? 1 : 0], youtube: () => ({playlists: [{id: 'y1', title: 'First'}, {id: 'y2', title: 'Second'}]})};
+  for (const [source, order] of [['spotify', 'cba'], ['youtube', 'y1y2']]) {
+    const app = page(({method, args}) => method === 'playlists' ? answers[source](args) : {name: 'Me'}, {settings: {source}});
+    if (phone) app.run('go("playlists")');
+    await wait(20);
+    assert.equal(app.run(`accountPlaylists.get("${source}").items.map(item => item.id).join("")`), order);
+  }
+});
+
 test('the sidebar says why there are no playlists', async () => {
   let answer = () => { throw new Error('Connect Spotify in Settings to continue.'); };
   let name;

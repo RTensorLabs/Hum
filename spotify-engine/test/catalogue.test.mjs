@@ -9,7 +9,7 @@ const seed = 'a'.repeat(22), next = 'b'.repeat(22), playlist = 'c'.repeat(22);
 const music = id => ({uri: `spotify:track:${id}`, name: 'Afterimage', artists: {items: [{profile: {name: 'Mira'}}]},
   duration: {totalMilliseconds: 180000}, albumOfTrack: {coverArt: {sources: [
     {url: 'https://i.scdn.co/image/small', width: 64}, {url: 'https://i.scdn.co/image/large', width: 640}]}}});
-function page({anonymous = false, failure = false, origin = 'https://open.spotify.com', topFrame = true, assetFailureOnce = false, missingFlag = false, currentRoot = false, missingUserId = false, meUnauthorized = false, repeatedSongs = false, otherAssets = 0, bundlePadding = 0} = {}) {
+function page({anonymous = false, failure = false, origin = 'https://open.spotify.com', topFrame = true, assetFailureOnce = false, missingFlag = false, currentRoot = false, missingUserId = false, meUnauthorized = false, repeatedSongs = false, otherAssets = 0, bundlePadding = 0, answers = {}} = {}) {
   const events = new Map(), calls = [], messages = [], fetches = [];
   const catalogue = {
     home: {data: {home: {sectionContainer: {sections: {items: [
@@ -33,7 +33,8 @@ function page({anonymous = false, failure = false, origin = 'https://open.spotif
           images: {items: [{sources: [{url: 'https://mosaic.scdn.co/640/cover', width: 640}]}]}}}}]}}}},
     profileAttributes: () => meUnauthorized
       ? {data: {me: null}, errors: [{message: 'Exception while fetching data (/me) : User is not authorized'}]}
-      : {data: {me: {profile: {username: 'verified-self', name: 'Listener'}}}}
+      : {data: {me: {profile: {username: 'verified-self', name: 'Listener'}}}},
+    ...answers
   };
   const registry = new Map();
   registry.set(Symbol('TokenProvider'), {getToken: async () => ({accessToken: 'PRIVATE_BEARER', ...(missingFlag ? {} : {isAnonymous: anonymous})})});
@@ -186,6 +187,24 @@ test('account playlist reads use a bounded native offset without following remot
   assert.equal(result.result.items[0].title, 'My library playlist'); assert.equal(result.result.nextOffset, 52);
   assert.equal(JSON.stringify([p.calls.at(-1).variables.limit, p.calls.at(-1).variables.offset, p.calls.at(-1).variables.filters]), JSON.stringify([50, 50, ['Playlists']]));
   assert.equal((await p.request('playlists', {offset: -1})).error, 'BAD_REQUEST');
+});
+const library = (...rows) => ({order}) => order === 'Recently Added' || order === null
+  ? {data: {me: {libraryV3: {__typename: 'LibraryPage', totalCount: rows.length, items: rows.map(([letter, name, day, pinned = false]) => ({pinned,
+    addedAt: day && {isoString: `2026-12-${day}T08:00:00Z`}, item: {_uri: `spotify:playlist:${letter.repeat(22)}`, data: {name}}}))}}}}
+  : {data: {me: {libraryV3: {__typename: 'LibraryInvalidSortOrderIdError', invalidSortOrderId: order}}}};
+test('the newest playlist leads, ahead of pinned, foldered and recently played ones', async () => {
+  const p = page({answers: {libraryV3: library(['p', 'Pinned long ago', '01', true], ['f', 'In a folder', '03'], ['n', 'Made today', '24'], ['u', 'No date', null], ['o', 'Last week', '17'])}});
+  const {result} = await p.request('playlists');
+  assert.deepEqual([...result.items].map(row => row.title), ['Made today', 'Last week', 'In a folder', 'Pinned long ago', 'No date']);
+  assert.equal(result.items[0].addedAt, Date.parse('2026-12-24T08:00:00Z'));
+  assert.equal(p.calls.at(-1).variables.order, 'Recently Added');
+  assert.equal((await p.request('library')).result.sections.find(row => row.key === 'playlists').items[0].title, 'Made today');
+});
+test('playlists still load if Spotify drops that sort order', async () => {
+  const known = library(['n', 'Made today', '24']);
+  const p = page({answers: {libraryV3: args => known(args.order === null ? args : {order: 'Gone'})}});
+  assert.equal((await p.request('playlists')).result.items[0].title, 'Made today');
+  assert.deepEqual(p.calls.map(call => call.variables.order), ['Recently Added', null]);
 });
 test('queries are still found when the player loads more files than are inspected', async () => {
   const p = page({otherAssets: 40}); const [home, search] = await Promise.all([p.request('home'), p.request('search', {query: 'Afterimage Mira'})]);
