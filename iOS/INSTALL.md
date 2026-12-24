@@ -83,7 +83,8 @@ Open this address in Safari on the iPhone, for SideStore or for AltStore:
     sidestore://source?url=https://raw.githubusercontent.com/RTensorLabs/Hum/ios/iOS/sidestore.json
     altstore://source?url=https://raw.githubusercontent.com/RTensorLabs/Hum/ios/iOS/sidestore.json
 
-Then install Hum from the source. New versions appear there as updates. Or download `Hum.ipa` from the
+Then install Hum from the source. New versions appear there as updates. From version 0.1.2 Hum also tells
+you about them itself: a dot appears on Settings, and **Settings → About** opens the update in SideStore or AltStore. Or download `Hum.ipa` from the
 [releases](https://github.com/RTensorLabs/Hum/releases) on the iPhone and add it with **+** in My Apps.
 
 ## If you are testing
