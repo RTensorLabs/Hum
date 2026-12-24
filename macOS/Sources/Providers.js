@@ -762,6 +762,8 @@ async function loadAccountPlaylists(source, refresh = false) {
   accountPlaylists.set(source, entry);
   const show = () => { if (accountPlaylists.get(source) === entry && onlineSource() === source) sidebar(); };
   const loaded = new Map();
+  // Spotify says when each playlist was added: the newest leads. YouTube's keep their own order.
+  const newestFirst = () => [...loaded.values()].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
   try {
     // Spotify answers 50 at a time.
     for (let page = 0, offset = 0; page < 20; page++) {
@@ -770,12 +772,12 @@ async function loadAccountPlaylists(source, refresh = false) {
       for (const item of result.playlists || result.items || []) loaded.set(item.id, {...item, kind: "playlist"});
       if (!(result.nextOffset > offset)) break;
       offset = result.nextOffset;
-      if (loaded.size > entry.items.length) { entry.items = [...loaded.values()]; show(); }
+      if (loaded.size > entry.items.length) { entry.items = newestFirst(); show(); }
     }
-    entry.items = [...loaded.values()];
+    entry.items = newestFirst();
   } catch (error) {
     entry.error = error.message;
-    if (loaded.size > entry.items.length) entry.items = [...loaded.values()];
+    if (loaded.size > entry.items.length) entry.items = newestFirst();
   } finally {
     entry.loading = false;
     show();
