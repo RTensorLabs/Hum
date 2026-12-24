@@ -9,6 +9,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     private lazy var online = OnlinePlayer(providers: providers)
     private let appleMusic = AppleMusicPlayer()
     private let nowPlaying = NowPlaying()
+    private let updater = MacUpdater()
     private var window: NSWindow!
     private var webView: WKWebView!
     private var pageURL: URL!
@@ -72,6 +73,11 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         }
         nowPlaying.localCover = { [weak self] name in self?.player.cover(name) }
         appleMusic.didEnd = { [weak self] id in self?.send("appleMusicEnded", ["videoId": id]) }
+        updater.updates.didChange = { [weak self] in
+            guard let self else { return }
+            self.send("updateStatus", self.updater.updates.snapshot)
+        }
+        updater.start()
         clock = Timer.scheduledTimer(timeInterval: 0.25, target: self,
                                      selector: #selector(publishPosition), userInfo: nil, repeats: true)
         window.makeKeyAndOrderFront(nil)
@@ -113,6 +119,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About Hum", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Hum", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -150,6 +157,12 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         if ready { webView.evaluateJavaScript("go('settings')") }
     }
 
+    @objc private func checkForUpdates() {
+        window.makeKeyAndOrderFront(nil)
+        if ready { webView.evaluateJavaScript("actions.settingsSection({id: 'about'}); go('settings')") }
+        updater.updates.check()
+    }
+
     @objc private func importAudio() {
         if !window.isVisible { window.makeKeyAndOrderFront(nil) }
         player.importFiles()
@@ -174,6 +187,7 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         publishedCatalogue = nil
         publishState()
         send("onlinePlayback", online.snapshot())
+        send("updateStatus", updater.updates.snapshot)
         publishFullScreen()
     }
 
@@ -237,6 +251,8 @@ final class HumApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
             }
+        case "checkUpdate": updater.updates.check()
+        case "installUpdate": updater.install()
         case "clearAudioCache": online.clearCache()
         case "stopOnline":
             online.stop()

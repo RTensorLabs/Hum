@@ -250,3 +250,6 @@ dialog input { display: block; margin-top: 10px; width: 100%; padding: 7px 9px; 
 /* Hum.js draws only the rows near the window, so each, with the list's gap of 2px, has to be exactly longLists.rowHeight tall. */
 .long-list { box-sizing: border-box; }
 .long-list .row { flex: none; box-sizing: border-box; height: 54px; }
+
+/* A newer Hum is available. */
+.has-update #settingsNav .nav::after { content: ""; width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--accent); }

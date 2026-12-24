@@ -53,4 +53,11 @@ the loaded songs in the selected list. Spotify songs use a matching local file
 or YouTube Music recording when available. Timed lyrics and additional Android
 playback sources are pending on Mac.
 
+### Updates
+
+Hum looks for a newer version twice a day and under **Settings → About**, in
+[update.json](update.json) on the `mac` branch, and replaces itself when you choose
+**Update and Restart**. It only accepts a file signed with the project's update key.
+`tools/sign-update.swift` makes that file for each release.
+
 The original interactive design preview is [hum-mac-discover.html](design/hum-mac-discover.html).

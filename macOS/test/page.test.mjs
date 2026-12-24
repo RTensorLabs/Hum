@@ -569,3 +569,27 @@ test('a song on this Mac plays only when it surely is the one', () => {
   assert.equal(app.run('localRecording({title: "Stars", artist: "Band", durationMs: 200000})'), undefined);
   assert.equal(app.run('localRecording({title: "Scars (Remastered)", artist: "Band", durationMs: 200000}).id'), 'a');
 });
+
+test('Settings shows a newer Hum, installs it on request and says what went wrong', async () => {
+  const app = page();
+  await wait();
+  const about = () => app.run('settingsSection = "about"; settingsPage()');
+  app.run('humUI.updateStatus({installed: "0.1.0", available: null, notes: "", checking: false, progress: null, message: "You’re up to date."})');
+  assert.match(about(), /Version 0\.1\.0.*You’re up to date\.[^]*Check for Updates/);
+  assert.equal(app.$('win').classList.contains('has-update'), false);
+  app.run('actions.checkUpdate()');
+  assert.equal(app.posts.at(-1).action, 'checkUpdate');
+
+  app.run('go("home"); humUI.updateStatus({installed: "0.1.0", available: "0.2.0", notes: "Better <b>sound</b>.", checking: false, progress: null, message: ""})');
+  assert.equal(app.$('win').classList.contains('has-update'), true);
+  assert.match(app.$('toast').textContent, /0\.2\.0 is available/);
+  assert.match(about(), /Hum 0\.2\.0 is available[^]*Better &lt;b&gt;sound&lt;\/b&gt;\.[^]*You have 0\.1\.0/);
+  app.run('actions.installUpdate({})');
+  assert.equal(app.posts.at(-1).action, 'installUpdate');
+
+  app.run('humUI.updateStatus({...update, progress: 40})');
+  assert.match(about(), /Downloading 0\.2\.0… 40%/);
+  assert.doesNotMatch(about(), /data-do="(installUpdate|checkUpdate)"/);
+  app.run('humUI.updateStatus({...update, progress: null, message: "The update did not arrive intact. Try again."})');
+  assert.match(about(), /did not arrive intact[^]*data-do="installUpdate"/);
+});

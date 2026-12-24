@@ -68,6 +68,8 @@ const requests = new Map();
 const feedPages = new Map();
 const onlineItems = new Map();
 let settingsSection = "playback";
+/** What the app knows about newer versions; `ways` are the buttons for the apps that can install one, on an iPhone. */
+let update = {installed: "", available: null, notes: "", checking: false, progress: null, message: "", ways: []};
 let collection = null;
 let onlineSearch = null;
 let searchTimer;
@@ -163,6 +165,13 @@ window.humUI.appleMusicPlayback = snapshot => {
 };
 
 // Which of these recordings is the song? Asked by the native side, so Apple Music follows the same rules as YouTube.
+window.humUI.updateStatus = status => {
+  const news = status.available && status.available !== update.available;
+  update = {...update, ...status};
+  $("win").classList.toggle("has-update", !!update.available);
+  if (view === "settings") { if (settingsSection === "about") renderPage(); }
+  else if (news) notify("Hum " + update.available + " is available. Open Settings to update.");
+};
 window.humUI.pickRecording = (item, candidates) => {
   const match = matching.closest(item, candidates);
   return match?.sure ? candidates.indexOf(match.song) : -1;
@@ -185,6 +194,18 @@ function option(name, selected, choices) {
   return `<select data-setting="${name}" aria-label="${esc(name === "source" ? "Recommendation source" : name)}">` +
     Object.entries(choices).map(([value, label]) =>
       `<option value="${value}" ${selected === value ? "selected" : ""}>${esc(label)}</option>`).join("") + "</select>";
+}
+
+function updateRow(row) {
+  const {installed, available, notes, checking, progress, message, ways} = update;
+  const busy = checking || progress != null;
+  const note = progress != null ? (progress < 99 ? `Downloading ${available}… ${progress}%` : "Installing…")
+    : checking ? "Checking…" : message || (available ? notes : "Hum looks for new versions by itself.");
+  const install = ways.length ? ways.map(([id, name], index) => button("installUpdate", name, "", `data-id="${esc(id)}"`, index === 0)).join("")
+    : button("installUpdate", "Update and Restart", "", "", true);
+  return row(available ? `Hum ${available} is available` : "Version " + installed,
+    `<span role="status">${esc(note)}</span>${available ? `<br>You have ${esc(installed)}.` : ""}`,
+    busy ? "" : `<div class="sactions">${available ? install : ""}${button("checkUpdate", available ? "Check Again" : "Check for Updates", "")}</div>`);
 }
 
 function settingsPage() {
@@ -262,7 +283,7 @@ function settingsPage() {
       `<div class="sactions">${importButton}${button("importFolder", "Import Folder", "plus")}</div>`),
     privacy: () => `<div class="srow"><label class="setting-checkbox"><input type="checkbox" data-setting="history" ${settings.history ? "checked" : ""}> Keep listening history</label>
       ${button("clearHistory", "Clear History", "")}</div>`,
-    about: () => row("Hum for Mac", "Local playback, YouTube Music and Spotify catalogue browsing.")
+    about: () => row("Hum for Mac", "Local playback, YouTube Music and Spotify catalogue browsing.") + updateRow(row)
   };
   return title("Settings") + `<div class="stabs" role="tablist" aria-label="Settings section">${sections}</div>
     <div class="scard">${pages[settingsSection]()}</div>`;
@@ -1540,6 +1561,8 @@ async function accountAction(provider, action, atLaunch = false) {
 }
 
 Object.assign(actions, {
+  checkUpdate: () => post("checkUpdate"),
+  installUpdate: ({id}) => post("installUpdate", {id}),
   settingsSection: ({id}) => { settingsSection = id; renderPage(); },
   setAppearance: ({k, v}) => {
     if (k === "theme" && Object.hasOwn(appearanceThemes, v)) setSettings({theme: v});
