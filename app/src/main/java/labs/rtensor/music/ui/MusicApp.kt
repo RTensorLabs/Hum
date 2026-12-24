@@ -46,7 +46,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -601,7 +604,7 @@ fun MusicApp(
                                     onOpenPlayer = { navigate("now") }, audioLevels = audioLevels, metering = metering, listState = explorePersonalScroll,
                                     active = page == "explore" && exploreTab == "for-you" && !showResults, recommendations = homeRecommendations)
                             }
-                            "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay)
+                            "library" -> LibraryScreen(state, ::play, onSave, ::focusSearch, onRemovePlay, ::openEntry, onConnectSpotify)
                             "now" -> NowScreen(state, onToggle, onPrevious, onNext, onSeek, onSave, onSkipTo, onProcessing, playbackPosition, onRetryRadio, audioLevels, metering, songActions)
                             "provider-feed", "feed-section" -> {
                                 val exploreSection = target == "feed-section" && expandedFromExplore
@@ -1592,12 +1595,17 @@ private fun SearchResults(state: MusicState, onPlay: (Track, List<Track>) -> Uni
 
 /** Saved and History side by side; swipe or tap the tabs, the highlight follows your finger. */
 @Composable
-private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onSearch: () -> Unit, onRemovePlay: (PlayEvent) -> Unit) {
+private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Unit, onSave: (Track) -> Unit, onSearch: () -> Unit, onRemovePlay: (PlayEvent) -> Unit,
+    onEntry: (FeedEntry) -> Unit, onConnectSpotify: () -> Unit) {
     val pager = rememberPagerState { 4 }
     val scope = rememberCoroutineScope()
     val reduced = state.reducedMotion
     val playlistActions = LocalSongActions.current
-    LaunchedEffect(pager.currentPage, state.account.connected, state.account.revision) { if (pager.currentPage == 2) playlistActions.loadPlaylists(null) }
+    // Asked again on every return to this page or to Hum, so a playlist just made in Spotify or YouTube is there.
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(pager.currentPage, state.account.connected, state.account.revision, state.spotifyAccount.connected, state.spotifyAccount.revision, lifecycle) {
+        if (pager.currentPage == 2) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { playlistActions.loadPlaylists(null) }
+    }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp)) {
             Spacer(Modifier.height(10.dp)); PageTitle("Library")
@@ -1612,7 +1620,7 @@ private fun LibraryScreen(state: MusicState, onPlay: (Track, List<Track>) -> Uni
                 when (index) {
                     0 -> SavedList(state, onPlay, onSave, onSearch)
                     1 -> HistoryList(state, onPlay, onRemovePlay)
-                    2 -> PlaylistLibrary(state, onPlay, pager.currentPage == 2)
+                    2 -> PlaylistLibrary(state, onPlay, pager.currentPage == 2, onEntry, onConnectSpotify)
                     else -> DownloadsList(state, onPlay)
                 }
             }

@@ -42,21 +42,7 @@ internal class PlaylistImportController(private val context: Context, private va
                 check(connected()) { "Connect YouTube Music in Settings before importing account playlists. Public playlist links can also be imported." }
                 remote.lists().map { PlaylistImportChoice(it.id, it.title, provider) }
             }
-            "Spotify" -> {
-                val result = mutableListOf<PlaylistImportChoice>(); var offset = 0
-                do {
-                    val page = spotify.importPlaylists(offset); val entries = page.getJSONArray("items")
-                    for (i in 0 until entries.length()) {
-                        val p = entries.getJSONObject(i)
-                        result += PlaylistImportChoice("spotify:playlist:${p.getString("id")}", p.getString("title"), provider)
-                    }
-                    val next = page.optInt("nextOffset", -1)
-                    check(next == -1 || next > offset) { "Spotify repeated a playlist page. Retry the import." }
-                    offset = next
-                    check(result.size <= 5000) { "Too many account playlists. Import the one you need by link." }
-                } while (offset >= 0)
-                result.distinctBy { it.id }
-            }
+            "Spotify" -> spotify.playlists().map { PlaylistImportChoice(it.id, it.title, provider) }
             else -> error("Choose YouTube Music, Spotify, a playlist link or an export file.")
         }
         update(state.copy(choices = choices, preview = emptyList(), needsFolder = false, unavailable = 0,

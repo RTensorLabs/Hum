@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import labs.rtensor.music.MusicState
+import labs.rtensor.music.data.FeedEntry
 import labs.rtensor.music.data.Source
 import labs.rtensor.music.data.Track
 import labs.rtensor.music.data.UserPlaylist
@@ -281,7 +282,7 @@ private fun NewPlaylistSheet(state: MusicState, tracks: List<Track>, onDismiss: 
 }
 
 @Composable
-internal fun PlaylistLibrary(state: MusicState, onPlay: (Track, List<Track>) -> Unit, active: Boolean = true) {
+internal fun PlaylistLibrary(state: MusicState, onPlay: (Track, List<Track>) -> Unit, active: Boolean = true, onEntry: (FeedEntry) -> Unit = {}, onConnectSpotify: () -> Unit = {}) {
     val actions = LocalSongActions.current
     val menus = LocalSongMenus.current
     val selected = state.playlistSelection
@@ -295,18 +296,27 @@ internal fun PlaylistLibrary(state: MusicState, onPlay: (Track, List<Track>) -> 
                 Text(selected?.title ?: "Your playlists", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 if (selected == null) IconButton(onClick = { menus?.create?.invoke(emptyList()) }, modifier = Modifier.size(48.dp), enabled = !state.playlistBusy) { Icon(Icons.Outlined.Add, "Create playlist") }
             }
-            Text(if (selected?.remote == true) "YouTube Music" else if (selected != null) "On this device" else "Device and YouTube Music playlists", fontSize = 12.sp,
+            Text(if (selected?.remote == true) "YouTube Music" else if (selected != null) "On this device" else "On this device, YouTube Music and Spotify", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (state.playlistsBusy || state.playlistBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+            if (state.playlistsBusy || state.playlistBusy || selected == null && state.spotifyPlaylistsBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
         }
         state.playlistError?.let { error -> item { PlaylistError(error) { if (selected == null) actions.loadPlaylists(null) else actions.openPlaylist(selected, false) } } }
         if (selected == null) {
             item { OutlinedButton(onClick = actions.showPlaylistImport, enabled = !state.playlistBusy, modifier = Modifier.fillMaxWidth()) { Text("Import playlist") } }
-            items(state.playlists, key = { it.id }) { playlist ->
+            state.spotifyPlaylistsError?.let { error -> item { PlaylistError(error) { actions.loadPlaylists(null) } } }
+            // The playlists made here come first, then the account Hum is set to use, then the other one.
+            val (synced, device) = state.playlists.partition { it.remote }
+            val spotifyFirst = state.recommendationEngine == labs.rtensor.music.recommendations.RecommendationEngine.SPOTIFY
+            fun own(lists: List<UserPlaylist>) = items(lists, key = { it.id }) { playlist ->
                 MenuAction(playlist.title, Glyph.Library, detail = if (playlist.remote) "YouTube Music" else playlist.importedFrom.takeIf(String::isNotBlank)?.let { "$it · On this device" } ?: "On this device") { actions.openPlaylist(playlist, false) }
             }
-            if (state.playlists.isEmpty() && !state.playlistsBusy) item { Text("Create a playlist or add a song from its options menu.", Modifier.padding(vertical = 24.dp), fontSize = 14.sp) }
+            own(device)
+            if (!spotifyFirst) own(synced)
+            items(state.spotifyPlaylists, key = { it.id }) { entry -> MenuAction(entry.title, Glyph.Library, detail = "Spotify") { onEntry(entry) } }
+            if (spotifyFirst) own(synced)
+            if (state.playlists.isEmpty() && state.spotifyPlaylists.isEmpty() && !state.playlistsBusy && !state.spotifyPlaylistsBusy) item { Text("Create a playlist or add a song from its options menu.", Modifier.padding(vertical = 24.dp), fontSize = 14.sp) }
             if (!state.account.connected) item { TextButton(onClick = actions.connectYouTube) { Text("Connect YouTube Music") } }
+            if (!state.spotifyAccount.connected) item { TextButton(onClick = onConnectSpotify) { Text("Connect Spotify") } }
             item { TextButton(onClick = { actions.loadPlaylists(null) }) { Text("Refresh playlists") } }
         } else {
             item {

@@ -30,6 +30,29 @@ class SpotifyRecommendationsTest {
     private fun page(vararg items: SpotifyItem) = JSONObject().put("items", JSONArray().apply { items.forEach { put(it.json()) } })
     private fun home() = JSONObject().put("sections", JSONArray().put(JSONObject().put("title", "Made for you").put("items", JSONArray().put(first.json()))))
 
+    private fun list(letter: String, title: String, added: Long) = SpotifyItem(letter.repeat(22), "playlist", title, "").json().put("addedAt", added)
+    private fun lists(next: Int, vararg rows: JSONObject) = JSONObject().put("items", JSONArray(rows.toList())).put("nextOffset", next)
+    @Test fun everyPlaylistIsListedNewestFirstAndAskedForAgainEachTime() = runBlocking {
+        var made = false
+        val api = Api { operation, args -> when {
+            operation == "profile" -> JSONObject().put("name", "Listener")
+            args.getInt("offset") == 0 -> if (made) lists(50, list("n", "Made just now", 9000), list("p", "Pinned", 10)) else lists(50, list("p", "Pinned", 10), list("o", "Older", 500))
+            else -> lists(-1, list("t", "This week", 7000), list("p", "Pinned", 10), list("u", "No date", 0))
+        } }
+        val spotify = SpotifyRecommendations(context, api) { 1_000_000L }
+        assertTrue(spotify.verify())
+        assertEquals(listOf("This week", "Older", "Pinned", "No date"), spotify.playlists().map { it.title })
+        made = true
+        val again = spotify.playlists()
+        assertEquals("Made just now", again.first().title)
+        assertEquals("spotify:playlist:" + "n".repeat(22), again.first().browseId); assertEquals("spotify_playlist", again.first().kind)
+    }
+    @Test fun aRepeatedPlaylistPageEndsWithAnErrorInsteadOfLoopingForever() = runBlocking {
+        val spotify = SpotifyRecommendations(context, Api { operation, _ -> if (operation == "profile") JSONObject().put("name", "Listener") else lists(50, list("p", "Pinned", 10)) })
+        assertTrue(spotify.verify())
+        assertTrue(runCatching { withTimeout(5000) { spotify.playlists() } }.exceptionOrNull() is IllegalStateException)
+    }
+
     @Test fun sourcePreferenceDefaultsToYoutubeAndSurvivesRecreation() {
         val store = LibraryStore(context)
         assertEquals(RecommendationEngine.YOUTUBE, store.recommendationEngine)

@@ -95,6 +95,10 @@ data class MusicState(
     val playlistImport: labs.rtensor.music.imports.PlaylistImportState = labs.rtensor.music.imports.PlaylistImportState(),
     val playlists: List<labs.rtensor.music.data.UserPlaylist> = emptyList(),
     val playlistsBusy: Boolean = false,
+    /** The Spotify account's playlists, newest first. Hum reads them and never changes them. */
+    val spotifyPlaylists: List<FeedEntry> = emptyList(),
+    val spotifyPlaylistsBusy: Boolean = false,
+    val spotifyPlaylistsError: String? = null,
     val playlistLoading: Boolean = false,
     val playlistMutating: Boolean = false,
     val playlistError: String? = null,
@@ -184,6 +188,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val youtubePlaylists = labs.rtensor.music.data.YouTubePlaylists(youtube.runtime::call)
     private var playlistEpoch = 0L
     private var playlistsJob: Job? = null
+    private var spotifyPlaylistsJob: Job? = null
     private var playlistJob: Job? = null
     private var playlistMutation: Job? = null
     private val searchSuggestions by lazy { SearchSuggestions(viewModelScope, youtube::suggestions, publish = { query, suggestions, busy ->
@@ -307,6 +312,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             spotify.state.collect { account ->
                 val changed = account.connected != mutable.value.spotifyAccount.connected || account.revision != mutable.value.spotifyAccount.revision
                 mutable.update { it.copy(spotifyAccount = account) }
+                if (changed) {
+                    spotifyPlaylistsJob?.cancel()
+                    mutable.update { it.copy(spotifyPlaylists = emptyList(), spotifyPlaylistsBusy = false, spotifyPlaylistsError = null) }
+                }
                 if (changed && mutable.value.playlistImport.visible) playlistImporter.accountChanged()
                 if (changed && mutable.value.recommendationEngine == RecommendationEngine.SPOTIFY) reloadRecommendations()
             }
@@ -601,7 +610,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             if (spotify.verify()) {
                 // The account collector may still be queued when verify returns on the main thread.
-                mutable.update { it.copy(spotifyAccount = spotify.state.value) }
+                mutable.update { it.copy(spotifyAccount = spotify.state.value, spotifyPlaylists = emptyList()) }
                 recommendationEngine(RecommendationEngine.SPOTIFY)
             }
         }
@@ -1212,12 +1221,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun importPlaylistsFolder(uri: Uri) = playlistImporter.playlistsFolder(uri)
     fun confirmPlaylistImport() = playlistImporter.confirm()
 
+    /** The list already on screen stays until the new one arrives. */
+    private fun loadSpotifyPlaylists() {
+        spotifyPlaylistsJob?.cancel()
+        if (!spotify.state.value.connected) return
+        spotifyPlaylistsJob = viewModelScope.launch {
+            mutable.update { it.copy(spotifyPlaylistsBusy = true, spotifyPlaylistsError = null) }
+            try {
+                val lists = spotify.playlists()
+                mutable.update { it.copy(spotifyPlaylists = lists, spotifyPlaylistsBusy = false) }
+            } catch (e: CancellationException) {
+                // Spotify abandons a request with this when the account changes; only a cancelled job may end silently.
+                if (!isActive) throw e
+                mutable.update { it.copy(spotifyPlaylistsBusy = false) }
+            } catch (e: Exception) {
+                mutable.update { it.copy(spotifyPlaylistsBusy = false, spotifyPlaylistsError = e.message ?: "Your Spotify playlists could not be loaded.") }
+            }
+        }
+    }
     fun loadPlaylists(selected: Track? = null) {
+        // Songs can't be added to Spotify playlists, so the "Add to playlist" sheet doesn't need them.
+        if (selected == null) loadSpotifyPlaylists()
         playlistsJob?.cancel()
         val ticket = playlistEpoch
         playlistsJob = viewModelScope.launch {
             val local = withContext(Dispatchers.IO) { devicePlaylists.lists(selected) }
-            mutable.update { it.copy(playlists = local, playlistsBusy = it.account.connected && selected?.source != Source.LOCAL, playlistError = null) }
+            val signedIn = mutable.value.account.connected
+            mutable.update { it.copy(playlists = local + if (signedIn && selected == null) it.playlists.filter { list -> list.remote } else emptyList(), playlistsBusy = it.account.connected && selected?.source != Source.LOCAL, playlistError = null) }
             if (!mutable.value.account.connected || selected?.source == Source.LOCAL) return@launch
             try {
                 val remote = youtubePlaylists.lists(selected?.let { syncVideoId(it) })

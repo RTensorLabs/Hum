@@ -118,7 +118,20 @@ internal class SpotifyRecommendations(context: Context,
         return items(fetch("radio", JSONObject().put("id", id)).getJSONArray("items"))
             .filter { it.kind == "track" && it.id != id }.map { it.track() }.filter { it.id !in ignored }
     }
-    suspend fun importPlaylists(offset: Int = 0): JSONObject = fetch("playlists", JSONObject().put("offset", offset))
+    /** Every playlist in the account, newest first. Always asked again, so one made a moment ago is there. */
+    suspend fun playlists(): List<FeedEntry> {
+        val found = mutableListOf<SpotifyItem>()
+        var offset = 0
+        do {
+            val page = fetch("playlists", JSONObject().put("offset", offset), fresh = true)
+            found += items(page.getJSONArray("items")).filter { it.kind == "playlist" }
+            val next = page.optInt("nextOffset", -1)
+            check(next == -1 || next > offset) { "Spotify repeated a page of playlists. Refresh to try again." }
+            check(found.size <= MAX_PLAYLISTS) { "This Spotify account has too many playlists to list. Import the one you need by link." }
+            offset = next
+        } while (offset >= 0)
+        return found.distinctBy { it.id }.sortedByDescending { it.addedAt }.map { it.entry() }
+    }
     suspend fun importPage(uri: String, offset: Int = 0): JSONObject = fetch("collection", JSONObject().put("uri", uri).put("offset", offset).put("preserveOccurrences", true))
     internal fun importTracks(page: JSONObject): List<Track> {
         val data = page.getJSONArray("items")
@@ -127,6 +140,7 @@ internal class SpotifyRecommendations(context: Context,
     fun close() { api.close() }
     companion object {
         private const val CACHE_MS = 10 * 60 * 1000L
+        private const val MAX_PLAYLISTS = 5000
         internal const val SIGN_OUT_UNFINISHED = "Music couldn't remove Spotify's saved sign-in from this phone. Connect Spotify, then disconnect it again."
         /** Spotify's order first, each song as YouTube's own recording where both found it (it plays at once), then YouTube's others. */
         internal fun mergeSearch(spotify: List<Track>, youtube: List<Track>): List<Track> {

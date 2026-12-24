@@ -5,7 +5,9 @@ import labs.rtensor.music.data.Track
 import org.json.JSONObject
 
 internal data class SpotifyItem(val id: String, val kind: String, val title: String, val artist: String,
-    val artwork: String = "", val durationMs: Long = 0) {
+    val artwork: String = "", val durationMs: Long = 0,
+    /** When the listener added it to their library; 0 when Spotify did not say. */
+    val addedAt: Long = 0) {
     val uri get() = "spotify:$kind:$id"
     fun track(): Track {
         require(kind == "track")
@@ -18,7 +20,7 @@ internal data class SpotifyItem(val id: String, val kind: String, val title: Str
         val ID = Regex("[A-Za-z0-9]{22}")
         fun parse(o: JSONObject): SpotifyItem {
             val item = SpotifyItem(o.getString("id"), o.getString("kind"), o.getString("title"),
-                o.optString("artist"), o.optString("artwork"), o.optLong("durationMs"))
+                o.optString("artist"), o.optString("artwork"), o.optLong("durationMs"), o.optLong("addedAt"))
             require(ID.matches(item.id) && item.kind in setOf("track", "album", "playlist"))
             require(item.title.isNotBlank() && item.title.length <= 512 && item.artist.length <= 512)
             require(item.durationMs in 0..86_400_000 && item.artwork.length <= 2048)
