@@ -2,6 +2,16 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.24 (versionCode 68)
+
+### Fixed
+- When YouTube refuses a song every usual way, Hum now tries its verified way too. That one was skipped, and could not have worked.
+- If that fails as well, the message says what to do, and Copy details lists what YouTube refused.
+- A playlist moves on past a song YouTube refuses.
+
+### Known
+- The verified way needs Google to approve the phone. Where it does not, signing in to YouTube in Settings may help.
+
 ## 0.4.0-beta.23 (versionCode 67)
 
 ### Fixed
