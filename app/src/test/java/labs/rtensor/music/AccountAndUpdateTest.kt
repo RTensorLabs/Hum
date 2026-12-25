@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import labs.rtensor.music.data.AccountSession
 import labs.rtensor.music.data.YouTubeRuntime
 import labs.rtensor.music.data.WebSession
+import labs.rtensor.music.data.ProofRuntime
 import labs.rtensor.music.data.ProviderTransport
 import labs.rtensor.music.updates.AppIdentity
 import labs.rtensor.music.updates.GitHubUpdater
@@ -40,6 +41,18 @@ class AccountAndUpdateTest {
         assertFalse(ProviderTransport.isMediaUrl("https://googlevideo.com.attacker.test/videoplayback"))
         assertTrue(ProviderTransport.isProofUrl("https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/GenerateIT"))
         assertFalse(ProviderTransport.isProofUrl("https://music.youtube.com/youtubei/v1/browse"))
+        listOf("th", "bg").forEach { assertTrue(it, ProviderTransport.isProofUrl("https://www.google.com/js/$it/synthetic.js")) }
+        assertFalse(ProviderTransport.isProofUrl("https://www.google.com/js/other/synthetic.js"))
+        assertFalse(ProviderTransport.isProofUrl("https://www.google.com.attacker.test/js/th/synthetic.js"))
+    }
+    @Test fun theVerificationSandboxServesItsOwnPageAndNothingElse() {
+        val assets = ApplicationProvider.getApplicationContext<Context>().assets
+        val page = ProofRuntime.serve(ProofRuntime.ADDRESS, assets)
+        assertNotEquals(403, page.statusCode)
+        assertTrue(page.data.reader().readText().contains("<script src=\"proof.js\">"))
+        assertNotEquals(403, ProofRuntime.serve(ProofRuntime.ADDRESS.replace("proof.html", "proof.js"), assets).statusCode)
+        assertEquals(403, ProofRuntime.serve(ProofRuntime.ADDRESS.replace("proof.html", "index.html"), assets).statusCode)
+        assertEquals(403, ProofRuntime.serve("https://www.google.com/", assets).statusCode)
     }
     @Test fun accountCookiesAndAuthorizationCannotReachMediaOrTheProofSandbox() {
         val session = WebSession("SAPISID=synthetic-session", "visitor")

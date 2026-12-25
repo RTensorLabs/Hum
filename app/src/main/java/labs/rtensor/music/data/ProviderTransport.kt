@@ -114,6 +114,8 @@ internal class ProviderTransport(private val proofOnly: Boolean = false, client:
         const val CLIENT_AGENT_HEADER = "X-Music-User-Agent"
         private const val MAX_RESPONSE = 8 * 1024 * 1024
         private const val MAX_REDIRECTS = 4
+        /** Where Google serves the script that runs its playback check. It has used more than one folder. */
+        private val PROOF_SCRIPTS = listOf("/js/th/", "/js/bg/", "/botguard/")
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private val CROSS_ORIGIN_HEADERS = setOf("Cookie", "Authorization", "Proxy-Authorization", "X-Goog-Authuser",
             "X-Goog-PageId", "X-Goog-Visitor-Id", "X-Goog-Session-Index", "X-Youtube-Identity-Token", "Origin", "Referer")
@@ -122,7 +124,7 @@ internal class ProviderTransport(private val proofOnly: Boolean = false, client:
         fun isMediaUrl(value: String): Boolean = uri(value)?.let { it.host?.endsWith(".googlevideo.com") == true && it.path == "/videoplayback" } ?: false
         fun isProofUrl(value: String): Boolean = uri(value)?.let {
             (it.host == "jnn-pa.googleapis.com" && it.path == "/\$rpc/google.internal.waa.v1.Waa/GenerateIT") ||
-                (it.host in setOf("www.google.com", "www.gstatic.com") && (it.path.startsWith("/js/bg/") || it.path.startsWith("/botguard/")))
+                (it.host in setOf("www.google.com", "www.gstatic.com") && PROOF_SCRIPTS.any(it.path::startsWith))
         } ?: false
     }
 }

@@ -14,11 +14,11 @@ const vm = `globalThis.fixtureVM={a:function(program,setup){if(typeof MusicNativ
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
   try {
-    const page = await browser.newPage(); const calls = []; let blocked = false;
+    const page = await browser.newPage(); const calls = []; let blocked = false, unapproved = false;
     await page.exposeFunction('httpNative', async (id, url, options) => {
       const o = JSON.parse(options); calls.push({ url, ...o });
       let data;
-      if (url.endsWith('/GenerateIT')) { assert.deepEqual(JSON.parse(o.body), ['O43z0dpjhgX20SCx4KAo', 'fixture-snapshot']); data = [Buffer.from('fixture-integrity').toString('base64'), 120, 30, '']; }
+      if (url.endsWith('/GenerateIT')) { assert.deepEqual(JSON.parse(o.body), ['O43z0dpjhgX20SCx4KAo', 'fixture-snapshot']); data = unapproved ? [null, 43200, null, 'fixture-fallback'] : [Buffer.from('fixture-integrity').toString('base64'), 120, 30, '']; }
       else throw Error('Unexpected proof host or endpoint');
       await page.evaluate(({ id, payload }) => globalThis.proofHttpResult(id, payload), { id, payload: { status: blocked ? 403 : 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify(data)).toString('base64') } });
     });
@@ -41,6 +41,9 @@ const vm = `globalThis.fixtureVM={a:function(program,setup){if(typeof MusicNativ
     assert.equal(await page.evaluate(() => typeof MusicNative), 'undefined');
     blocked = true; await page.reload(); await page.waitForFunction(() => window.__ready);
     const rejected = await mint('blocked'); assert(rejected.error); assert(!rejected.playerToken && !rejected.streamToken);
+    assert.equal(rejected.error, 'check refused');
+    blocked = false; unapproved = true;
+    assert.deepEqual(await mint('unapproved'), { error: 'device not approved' }, 'A fallback token only plays the first minute, so it is never passed on');
     console.log(JSON.stringify({ passed: ['exact isolated proof bundle', 'BgUtils supplied-challenge/snapshot/integrity/minter flow with fixture VM', 'player and authenticated-session bindings are distinct', 'short-lived minter reuse', 'no account bridge or cookie headers', 'rejected integrity cannot fabricate a token'], liveAttestation: false }, null, 2));
   } finally { await browser.close(); await new Promise(r => server.close(r)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

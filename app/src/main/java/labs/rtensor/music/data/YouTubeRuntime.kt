@@ -213,7 +213,7 @@ class YouTubeRuntime private constructor(context: Context) {
             scope.launch {
                 if (epoch != generation) return@launch
                 val result = try { proof.mint(JSONObject(args)) }
-                catch (_: Exception) { JSONObject().put("error", "YouTube runtime verification did not complete.") }
+                catch (_: Exception) { JSONObject().put("error", "did not start") }
                 if (epoch == generation) webView?.evaluateJavascript("musicProofResult(${JSONObject.quote(id)},$result)", null)
             }
         }

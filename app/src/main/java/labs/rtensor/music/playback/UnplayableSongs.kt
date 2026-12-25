@@ -43,7 +43,8 @@ internal class UnplayableSongs(private val player: Player) : Player.Listener {
         /** Enough for a few gaps in a playlist; more in a row means something else is wrong. */
         const val MOST_IN_A_ROW = 5
         /** The next song could still play; no connection or time limit is behind it. */
-        fun isAboutTheSong(error: Throwable) = code(error) in RECORDING_PROBLEMS + setOf("SPOTIFY_MATCH", "AUTH_REQUIRED")
+        fun isAboutTheSong(error: Throwable) = code(error) in RECORDING_PROBLEMS + setOf("SPOTIFY_MATCH", "AUTH_REQUIRED",
+            "MEDIA_REJECTED", "VERIFICATION_REQUIRED")
         /** Another recording of the same song could still play. A song that asks for a sign-in is the right one, only locked. */
         fun isAboutTheRecording(error: Throwable) = code(error) in RECORDING_PROBLEMS
         private fun code(error: Throwable) = generateSequence(error) { it.cause }.filterIsInstance<SourceException>().firstOrNull()?.code

@@ -144,6 +144,12 @@ class PlayerTransportTest {
         runUntil("the third song") { p.currentMediaItemIndex == 2 && p.isPlaying }
     }
 
+    @Test fun aSongYouTubeRefusesToSendIsPassedOverToo() = listOf("MEDIA_REJECTED", "VERIFICATION_REQUIRED").forEach { code ->
+        val p = player(); skipping(p, code)
+        p.setMediaItems(listOf(item("blank-one"), item("bad-two"), item("three"))); p.prepare(); p.play()
+        runUntil("the third song after $code") { p.currentMediaItemIndex == 2 && p.isPlaying }
+    }
+
     @Test fun aPickedSongAndAConnectionProblemKeepTheirError() {
         val picked = player(); skipping(picked, "SPOTIFY_MATCH")
         picked.setMediaItems(listOf(item("bad"), item("two"))); failed(picked)

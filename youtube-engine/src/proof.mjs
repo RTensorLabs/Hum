@@ -9,6 +9,8 @@ const fetchProvider = nativeTransport(native, 'proofHttpResult');
 for (const method of ['log', 'info', 'debug', 'warn', 'error']) console[method] = () => {};
 let minterPromise, expires = 0;
 const REQUEST_KEY = 'O43z0dpjhgX20SCx4KAo';
+/** Only these fixed reasons leave the sandbox; whatever else goes wrong here is not described. */
+const stopped = reason => Object.assign(new Error(reason), { reason });
 async function minter(challenge) {
   if (!minterPromise || Date.now() >= expires) {
     minterPromise = (async () => {
@@ -17,7 +19,7 @@ async function minter(challenge) {
         const address = challenge.interpreterUrl?.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue;
         if (!address) throw new Error('No attestation interpreter');
         const response = await fetchProvider(address.startsWith('//') ? 'https:' + address : address);
-        if (!response.ok) throw new Error('Attestation interpreter rejected');
+        if (!response.ok) throw stopped('script refused');
         code = await response.text();
       }
       new Function(code)();
@@ -25,10 +27,12 @@ async function minter(challenge) {
       const webPoSignalOutput = [];
       const snapshot = await client.snapshot({ webPoSignalOutput });
       const response = await fetchProvider(buildURL('GenerateIT', false), { method: 'POST', headers: getHeaders(), body: JSON.stringify([REQUEST_KEY, snapshot]) });
-      if (!response.ok) throw new Error('Provider declined runtime attestation');
+      if (!response.ok) throw stopped('check refused');
       const [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] = await response.json();
-      if (!integrityToken) throw new Error('No integrity response');
       expires = Date.now() + Math.max(1, Math.min(estimatedTtlSecs || 300, 300) - 30) * 1000;
+      // A device Google does not vouch for gets only a fallback token. The media server serves the first
+      // 1 MiB for it and refuses the rest, so it is not used: the song would stop after a minute.
+      if (!integrityToken) throw stopped('device not approved');
       return WebPoMinter.create({ integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken }, webPoSignalOutput);
     })().catch(error => { minterPromise = undefined; throw error; });
   }
@@ -41,6 +45,6 @@ globalThis.proofCall = async (id, args) => {
     const playerToken = await generator.mintAsWebsafeString(args.playerBinding);
     const streamToken = await generator.mintAsWebsafeString(args.streamBinding);
     native.result(id, JSON.stringify({ playerToken, streamToken }));
-  } catch { native.result(id, JSON.stringify({ error: 'YouTube runtime verification did not complete.' })); }
+  } catch (error) { native.result(id, JSON.stringify({ error: error?.reason || 'did not complete' })); }
 };
 native.ready();

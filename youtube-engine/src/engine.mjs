@@ -8,7 +8,7 @@ import { nativeTransport } from './transport.mjs';
 import { readYtConfig, playerFailure } from './web-config.mjs';
 import { sidAuthorization } from './music-auth.mjs';
 import { proofBindings, delegatedAccount, contentBoundGvs as readsContentBinding } from './proof-bindings.mjs';
-import { rankAudioFormats, describeFormat, playbackStages, GUEST_CLIENTS } from './audio-formats.mjs';
+import { rankAudioFormats, describeFormat, playbackStages, ACCOUNT_CLIENTS, GUEST_CLIENTS } from './audio-formats.mjs';
 
 Log.setLevel(Log.Level.NONE);
 Platform.shim.server = true;
@@ -68,7 +68,7 @@ const cache = { get: async k => memory.get(k), set: async (k, v) => { memory.set
 globalThis.musicProofResult = (id, result) => {
   const pending = proofs.get(id); if (!pending) return;
   proofs.delete(id); clearTimeout(pending.timer);
-  if (result.error || !result.playerToken || !result.streamToken) pending.reject(failure('VERIFICATION_REQUIRED', 'YouTube could not verify playback on this device. Retry or sign in to YouTube.', 'runtime verification: rejected'));
+  if (result.error || !result.playerToken || !result.streamToken) pending.reject(failure('VERIFICATION_REQUIRED', 'YouTube could not verify playback on this device. Retry or sign in to YouTube.', `runtime verification: ${result.error || 'no token'}`));
   else pending.resolve(result);
 };
 function attestationChallenge(api) {
@@ -241,7 +241,7 @@ async function streamFromInfo(api, id, client, info, tokens, requiredFormat, pre
   const formats = (info.streaming_data?.adaptive_formats || []).filter(f => f.has_audio && !f.has_video && !f.is_drm && !f.drm_families?.length && (f.url || f.signature_cipher || f.cipher));
   if (!formats.length) {
     const sabr = !!info.streaming_data?.server_abr_streaming_url;
-    throw failure(sabr ? 'SABR_UNSUPPORTED' : 'NO_AUDIO', sabr ? 'YouTube returned SABR-only audio. This build cannot play that transport yet.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS'}`);
+    throw failure(sabr ? 'SABR_UNSUPPORTED' : 'NO_AUDIO', sabr ? 'YouTube did not give Hum audio it can play for this song. Tap Retry to try again.' : 'YouTube did not provide an audio stream for this recording.', `${client}: ${sabr ? 'SABR_ONLY' : 'NO_AUDIO_FORMATS'}`);
   }
   const compatible = requiredFormat ? formats.filter(f => Number(f.itag) === requiredFormat.formatId) : formats;
   if (!compatible.length) throw failure(requiredFormat ? 'FORMAT_CHANGED' : 'FORMAT_UNAVAILABLE', 'YouTube changed the audio format. Tap Retry to restart this recording.', `${client}: incompatible audio format`);
@@ -445,14 +445,20 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
   let guestsTried = false;
   for (const stage of stages) {
     if (errors.length && hopeless(guestsTried)) break;
-    // Attestation only helps when YouTube asked for it (or withheld audio from the plain request).
-    if (!forceProof && stage[0]?.[1] && errors.length && !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'FORMAT_UNAVAILABLE', 'FORMAT_CHANGED'].includes(e.code))) continue;
+    // Attestation only helps when YouTube asked for it, withheld audio from the plain request
+    // (WEB now answers SABR-only as a rule), or its media server refused a plain request's audio.
+    if (!forceProof && stage[0]?.[1] && errors.length && !ACCOUNT_CLIENTS.some(client => rejected.has(client)) &&
+      !errors.some(e => ['VERIFICATION_REQUIRED', 'NO_AUDIO', 'SABR_UNSUPPORTED', 'FORMAT_UNAVAILABLE', 'FORMAT_CHANGED'].includes(e.code))) continue;
     if (stage.some(([client]) => GUEST_CLIENTS.includes(client))) guestsTried = true;
     const found = await tryAll(stage);
     if (found) return found.stream;
   }
   const pick = list => list.find(e => e.code === 'AUTH_REQUIRED') || list.find(e => e.code?.startsWith('MEDIA_HTTP')) || list.find(e => e.code === 'PLAYER_REJECTED') || list.find(e => e.code === 'SABR_UNSUPPORTED') || list.at(-1);
-  const useful = pick(errors) || pick(guestErrors);
+  // SABR-only is how WEB answers most songs. When the media server had already refused other routes,
+  // that refusal is why playback failed, not the format of the one answer left.
+  const refused = PLAYBACK_PATHS.filter(path => rejected.has(path));
+  const useful = refused.length ? pick(errors.filter(e => e.code !== 'SABR_UNSUPPORTED')) || failure('MEDIA_REJECTED', 'YouTube refused the audio for this song. Tap Retry to try again.')
+    : pick(errors) || pick(guestErrors);
   const result = safeError(useful);
   // Diagnostics are capped at 200 characters: keep the web reasons, only the guest status,
   // and name clients that failed the same way once ("YTMUSIC, WEB: LOGIN_REQUIRED. …").
@@ -461,7 +467,9 @@ async function resolve(api, id, forceProof = false, rejectedPaths = [], required
     const [, client, rest] = text.match(/^([A-Z0-9_]+): (.*)$/s) || [, '', text];
     reasons.set(rest, [...(reasons.get(rest) || []), client].filter(Boolean));
   }
-  throw failure(result.code, result.message, [...reasons].map(([rest, clients]) => clients.length ? `${[...new Set(clients)].join(', ')}: ${rest}` : rest).join(' | ').slice(0, 800));
+  const details = [...reasons].map(([rest, clients]) => clients.length ? `${[...new Set(clients)].join(', ')}: ${rest}` : rest);
+  if (refused.length) details.unshift(`media refused: ${refused.join(', ')}`);
+  throw failure(result.code, result.message, details.join(' | ').slice(0, 800));
 }
 
 function emitMetadata(id, info) {

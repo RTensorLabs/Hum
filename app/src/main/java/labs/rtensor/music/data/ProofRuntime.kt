@@ -74,13 +74,22 @@ internal class ProofRuntime(context: Context) {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest): WebResourceResponse =
-                    if (request.url.toString() == BASE + "proof.js") WebResourceResponse("application/javascript", "UTF-8", app.assets.open("engine/proof.js"))
-                    else WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(byteArrayOf()))
+                    serve(request.url.toString(), app.assets)
                 override fun onReceivedSslError(view: WebView?, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError?) { handler.cancel() }
                 override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean { reset(); return true }
             }
-            loadDataWithBaseURL(BASE + "index.html", """<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'"><script src="proof.js"></script>""", "text/html", "UTF-8", null)
+            loadUrl(ADDRESS)
         }
     }
-    companion object { private const val BASE = "https://appassets.androidplatform.net/assets/engine/" }
+    companion object {
+        /** Everything the sandbox loads, its own page included: refusing that leaves a blank page that never reports ready. */
+        internal fun serve(url: String, assets: android.content.res.AssetManager): WebResourceResponse = when (url) {
+            ADDRESS -> WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(PAGE.toByteArray()))
+            BASE + "proof.js" -> WebResourceResponse("application/javascript", "UTF-8", assets.open("engine/proof.js"))
+            else -> WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(byteArrayOf()))
+        }
+        private const val BASE = "https://appassets.androidplatform.net/assets/engine/"
+        internal const val ADDRESS = BASE + "proof.html"
+        private const val PAGE = """<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'"><script src="proof.js"></script>"""
+    }
 }

@@ -102,7 +102,7 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
         else if (!guestClient && playerMode === 'webBlocked') body = { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' } };
         else {
         if (playerMode === 'rejected') body = { playabilityStatus: { status: 'ERROR', reason: 'This client is unsupported.' } };
-        if (playerMode === 'sabr') body.streamingData = { serverAbrStreamingUrl: 'https://r1-synthetic.googlevideo.com/videoplayback?sabr=1' };
+        if (playerMode === 'sabr' || (playerMode === 'sabrUnlessVerified' && !guestClient && !bodyIn.serviceIntegrityDimensions?.poToken)) body.streamingData = { serverAbrStreamingUrl: 'https://r1-synthetic.googlevideo.com/videoplayback?sabr=1' };
         if (playerMode === 'mismatched') body.videoDetails.videoId = 'xxxxxxxxxxx';
         if (playerMode === 'noLength') { const f = body.streamingData.adaptiveFormats[0]; delete f.contentLength; f.url += '&clen=1024'; }
         if (playerMode === 'preferAac') { const f = body.streamingData.adaptiveFormats[0]; body.streamingData.adaptiveFormats.unshift({...f, itag:251, mimeType:'audio/webm; codecs="opus"', bitrate:256000}); }
@@ -299,7 +299,7 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     guestPlayable = false;
     const blocked = await rpc('resolve', { videoId: 'aaaaaaaaaaa' });
     assert.equal(blocked.error.code, 'VERIFICATION_REQUIRED', JSON.stringify(blocked)); assert.match(blocked.error.diagnostic, /VISIONOS[A-Z_, ]*: UNPLAYABLE/);
-    assert.match(blocked.error.diagnostic, /runtime verification: rejected/);
+    assert.match(blocked.error.diagnostic, /runtime verification: \S/);
     playerMode = 'direct'; proofFailure = false;
     const sandbox = await page.evaluate(async () => (await import('/evaluator.mjs')).evaluatePlayer({ output: 'return {signature:"decoded",bridge:typeof MusicNative,dom:typeof document};' }));
     assert.deepEqual(sandbox, { signature: 'decoded', bridge: 'undefined', dom: 'undefined' });
@@ -351,6 +351,19 @@ const config = { VISITOR_DATA: 'fixture-visitor', INNERTUBE_CLIENT_VERSION: '1.2
     const exhausted = await rpc('resolve', {videoId: 'zAiIgYOH4Ys', rejectedPaths: ['VISIONOS', 'VISIONOS_MUSIC', 'WEB_EMBEDDED', 'YTMUSIC', 'WEB', 'YTMUSIC:proof', 'WEB:proof']});
     assert.equal(exhausted.error.code, 'MEDIA_REJECTED');
     assert.equal(calls.slice(blockedStart).filter(c => c.path.endsWith('/player')).length, 0);
+    // The media server refused every plain route and WEB answers SABR-only: the verified route is still tried.
+    const plainRefused = ['VISIONOS', 'VISIONOS_MUSIC', 'WEB_EMBEDDED', 'YTMUSIC'];
+    playerMode = 'sabrUnlessVerified';
+    const verifiedLast = await rpc('resolve', {videoId: 'zAiIgYOH4Ys', rejectedPaths: plainRefused});
+    assert.equal(verifiedLast.playbackPath, 'YTMUSIC:proof', JSON.stringify(verifiedLast));
+    // When that fails too, the reason is the refusal and the check, not the format of WEB's answer.
+    proofFailure = true;
+    const unverified = await rpc('resolve', {videoId: 'zAiIgYOH4Ys', rejectedPaths: plainRefused});
+    assert.equal(unverified.error.code, 'VERIFICATION_REQUIRED', JSON.stringify(unverified));
+    assert.match(unverified.error.diagnostic, /^media refused: VISIONOS, VISIONOS_MUSIC, WEB_EMBEDDED, YTMUSIC \| /);
+    proofFailure = false;
+    const allRefused = await rpc('resolve', {videoId: 'zAiIgYOH4Ys', rejectedPaths: [...plainRefused, 'YTMUSIC:proof', 'WEB:proof']});
+    assert.equal(allRefused.error.code, 'MEDIA_REJECTED', JSON.stringify(allRefused));
     playerMode = 'mismatched';
     assert.equal((await rpc('resolve', {videoId: 'zAiIgYOH4Ys'})).error.code, 'VIDEO_MISMATCH');
     playerMode = 'direct';
