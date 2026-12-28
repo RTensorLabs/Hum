@@ -327,7 +327,8 @@ function artworkUrl(value, px) {
   if (ytimgArtwork.test(url.hostname)) {
     const match = url.pathname.match(/^(.*\/)(default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)\.(jpg|webp)$/);
     if (!match) return href;
-    const wanted = target <= 240 ? "mqdefault" : target <= 544 ? "hqdefault" : "maxresdefault";
+    // hqdefault is 4:3, with black bars around a widescreen frame: a picture that came without them skips to the largest.
+    const wanted = target <= 240 ? "mqdefault" : target <= 544 && match[2] !== "mqdefault" ? "hqdefault" : "maxresdefault";
     // Never trade a larger rendition for a smaller one; signed query strings belong to the original file name.
     if (ytimgSizes.indexOf(match[2]) >= ytimgSizes.indexOf(wanted)) return href;
     return url.origin + match[1] + wanted + "." + match[3];
