@@ -251,7 +251,7 @@ internal class CarLibrary(
     private fun song(track: Track, tab: String, group: String? = null) = MediaItem.Builder()
         .setMediaId("$SONG$tab:${track.libraryKey()}")
         .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setSubtitle(track.artist)
-            .setArtworkUri(track.artwork.takeIf(String::isNotBlank)?.let(android.net.Uri::parse))
+            .setArtworkUri(track.cover.takeIf(String::isNotBlank)?.let(android.net.Uri::parse))
             .setDurationMs(track.durationMs.takeIf { it > 0 })
             .setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .setExtras(group?.let { Bundle().apply { putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, it) } })

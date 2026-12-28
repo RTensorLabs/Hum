@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { entry, track, playlistResults, sections, safeError, isMusic, audioVersion } from '../src/mapping.mjs';
+import { entry, track, playlistResults, sections, safeError, isMusic, audioVersion, albumTracks } from '../src/mapping.mjs';
 test('provider section, entry and duplicate order survives mapping', () => {
   const a = { id: 'aaaaaaaaaaa', title: 'Zebra', artists: [{ name: 'One' }], item_type: 'song' };
   const b = { id: 'bbbbbbbbbbb', title: 'Apple', artists: [{ name: 'Two' }], item_type: 'song' };
@@ -124,4 +124,13 @@ test('playlist search tolerates missing results and caps the list', () => {
   assert.deepEqual(playlistResults([null, {}]), []);
   const many = Array.from({ length: 30 }, (_, i) => ({ item_type: 'playlist', id: 'PL' + String(i).padStart(12, '0'), title: 'P' + i }));
   assert.equal(playlistResults(many).length, 12);
+});
+test('album songs without a picture take the album cover and artist', () => {
+  const row = (id, thumbnails) => ({ id, title: 'Song', ...(thumbnails ? { thumbnails } : {}) });
+  const cover = { url: 'https://lh3.googleusercontent.com/cover=w544-h544', width: 544, height: 544 };
+  const own = { url: 'https://lh3.googleusercontent.com/own=w60-h60', width: 60, height: 60 };
+  const tracks = albumTracks({ header: { thumbnail: { contents: [cover] }, strapline_text_one: 'Band' }, contents: [row('abcdefghijk'), row('lmnopqrstuv', [own])] });
+  assert.deepEqual(tracks.map(t => t.artwork), [cover.url, own.url]);
+  assert.deepEqual(tracks.map(t => t.artist), ['Band', 'Band']);
+  assert.equal(albumTracks({ contents: [row('abcdefghijk')] })[0].artwork, '');
 });

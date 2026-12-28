@@ -20,6 +20,15 @@ data class Track(
     /** Imports of the same document share an identity even if an older build used another id. */
     fun libraryKey(): String = if (source == Source.LOCAL) "local:$url" else if (spotifyId.isNotBlank()) "spotify:$spotifyId" else id.removePrefix("yt:")
 
+    /**
+     * The picture to draw. Songs kept from an album before albums carried their cover have none saved;
+     * YouTube has a frame for every recording, which for an album song is that cover.
+     */
+    val cover: String get() = artwork.ifBlank {
+        val video = id.removePrefix("yt:")
+        if (source == Source.YOUTUBE && id.startsWith("yt:") && VideoId.matches(video)) "https://i.ytimg.com/vi/$video/mqdefault.jpg" else ""
+    }
+
     fun json(): JSONObject = JSONObject().apply {
         put("id", id); put("title", title); put("artist", artist)
         put("url", url); put("artwork", artwork); put("durationMs", durationMs)
@@ -31,6 +40,7 @@ data class Track(
     companion object {
         /** A Spotify track id: 22 base-62 characters. Compiled once, not per track. */
         private val SpotifyId = Regex("[A-Za-z0-9]{22}")
+        private val VideoId = Regex("[A-Za-z0-9_-]{11}")
         fun fromJson(o: JSONObject) = Track(
             id = o.getString("id"), title = o.getString("title"),
             artist = o.optString("artist").takeUnless { it in setOf("Unknown artist", "YouTube Music") }.orEmpty(), url = o.getString("url"),

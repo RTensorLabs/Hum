@@ -349,7 +349,7 @@ private fun MixCard(mix: HomeMix, onClick: () -> Unit) {
     val look = LocalLook.current
     val accent = LocalAccent.current
     val scheme = MaterialTheme.colorScheme
-    val covers = mix.tracks.distinctBy { it.artwork }.take(4)
+    val covers = mix.tracks.distinctBy { it.cover }.take(4)
     Box(Modifier.width(248.dp).height(200.dp).clip(look.card)
         .then(if (look.classic) Modifier.border(2.dp, scheme.onBackground) else Modifier)
         .background(if (look.soft) look.surface else look.panel)

@@ -1,7 +1,7 @@
 import { fetchBrowsePage, fetchBrowseContinuation, fetchHomePage } from './browse-pages.mjs';
 import { advanceHomeCursor } from './feed-cursor.mjs';
 import { Innertube, Player, Platform, Log, Constants, ClientType } from 'youtubei.js/web';
-import { track, playlistResults, sections, safeError, largestArtwork, isMusic, audioVersion } from './mapping.mjs';
+import { track, playlistResults, sections, safeError, largestArtwork, isMusic, audioVersion, albumTracks } from './mapping.mjs';
 import { createLibraryActions, libraryMethods, searchSuggestions } from './library-actions.mjs';
 import { evaluatePlayer } from './evaluator.mjs';
 import { nativeTransport } from './transport.mjs';
@@ -614,7 +614,7 @@ globalThis.musicCall = async (id, method, args) => {
         result = { sections: sections({ sections: page?.contents || [] }), hasMore: false }; break;
       }
       case 'collection': {
-        if (args.kind === 'album') { result = { tracks: ((await api.music.getAlbum(args.id)).contents || []).map(track).filter(Boolean), hasMore: false }; break; }
+        if (args.kind === 'album') { result = { tracks: albumTracks(await api.music.getAlbum(args.id)), hasMore: false }; break; }
         // YouTube Music sends a playlist about 100 songs at a time. A page asked for again, because its
         // answer came too late, is the same page and not the one after it.
         const key = String(args.id), number = Number(args.page) || 0, previous = playlistPages.get(key);

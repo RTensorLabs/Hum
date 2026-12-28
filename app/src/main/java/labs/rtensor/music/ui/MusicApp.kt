@@ -482,7 +482,7 @@ fun MusicApp(
     if (state.current != null) lastTrack = state.current
     // Only "From the cover" reads the artwork; other choices never load it for colour. Classic
     // always uses the Signal orange, so it never reads the artwork either.
-    val cover = if (state.accent == AccentChoice.COVER && (state.look == LookChoice.ROOM || state.look == LookChoice.HUM)) rememberCoverColours(state.current?.artwork) else null
+    val cover = if (state.accent == AccentChoice.COVER && (state.look == LookChoice.ROOM || state.look == LookChoice.HUM)) rememberCoverColours(state.current?.cover) else null
     // The channel monitor, the room and the level meter can all want live levels; metering runs
     // while any of them does, so one leaving the screen never switches it off for another.
     val metering = remember { MeteringClaims() }
@@ -3475,7 +3475,7 @@ internal fun TrackRow(track: Track, saved: Boolean, current: Boolean, onPlay: ()
  */
 @Composable
 internal fun Artwork(track: Track?, modifier: Modifier = Modifier, size: Dp = 56.dp) {
-    val source = track?.artwork?.takeIf { it.isNotBlank() }
+    val source = track?.cover?.takeIf { it.isNotBlank() }
     val px = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(1)
     var attempt by remember(source) { mutableIntStateOf(0) }
     val context = LocalContext.current

@@ -20,7 +20,7 @@ internal object PlayableItems {
             route.master?.let { putString("local_master", it.json().toString()) }
         }
         val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist)
-            .setArtworkUri(track.artwork.takeIf(String::isNotBlank)?.let(Uri::parse)).setExtras(extras).build()
+            .setArtworkUri(track.cover.takeIf(String::isNotBlank)?.let(Uri::parse)).setExtras(extras).build()
         // Keep its discovery identity (YouTube or Spotify) when another source supplies audio.
         return MediaItem.Builder().setMediaId(track.id).setUri(route.master?.uri ?: track.url)
             .setCustomCacheKey(java.util.UUID.randomUUID().toString())
