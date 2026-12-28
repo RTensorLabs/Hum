@@ -1,8 +1,8 @@
 {
-  "notes" : "Songs play in YouTube Music’s better quality. Hum now updates itself.",
-  "sha256" : "649c0504add50cdf93c7d912a6c5f1e9a0544830edd725bb9c5a90cd602371b1",
-  "signature" : "HNF7+hy4gnpDqSqWmbeowqu0fHg604c7yw92k2PUZmM3FxtLG5NOtWhjDltdmwCp+8BVGv4Rzp1/zO43lIlXDg==",
-  "size" : 783924,
-  "url" : "https://github.com/RTensorLabs/Hum/releases/download/v0.1.14-macos/Hum-macOS-0.1.14.zip",
-  "version" : "0.1.14"
+  "notes" : "Album songs now show their cover and artist.",
+  "sha256" : "a4afe2fbc2d649ec6e25292ded10ac926247b80dc3791602e3fe66af56d1f015",
+  "signature" : "btuVp50RY8MohYQvObHubqecBrslMH3WBoHVKriL/K12W/uAYKrg/9x0KsgkY12o7Au8rSae+0H8mdE7kwC2Dw==",
+  "size" : 784203,
+  "url" : "https://github.com/RTensorLabs/Hum/releases/download/v0.1.15-macos/Hum-macOS-0.1.15.zip",
+  "version" : "0.1.15"
 }
