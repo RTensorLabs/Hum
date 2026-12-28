@@ -595,3 +595,12 @@ test('Settings shows a newer Hum, installs it on request and says what went wron
   app.run('humUI.updateStatus({...update, progress: null, message: "The update did not arrive intact. Try again."})');
   assert.match(about(), /did not arrive intact[^]*data-do="installUpdate"/);
 });
+
+test('a saved song without a picture uses its YouTube frame', () => {
+  const app = page();
+  const frame = 'https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg';
+  assert.equal(app.run("coverOf({id: 'yt:abcdefghijk', artwork: ''})"), frame);
+  assert.match(app.run("onlineEntry('youtube', {id: 'yt:abcdefghijk', title: 'Song', artwork: ''}).art"), /i\.ytimg\.com\/vi\/abcdefghijk/);
+  assert.equal(app.run("coverOf({id: 'yt:abcdefghijk', artwork: 'https://lh3.googleusercontent.com/a'})"), 'https://lh3.googleusercontent.com/a');
+  assert.equal(app.run("coverOf({id: 'T'.repeat(22), provider: 'spotify', artwork: ''})"), '');
+});

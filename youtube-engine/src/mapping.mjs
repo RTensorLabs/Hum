@@ -47,6 +47,12 @@ export function track(node) {
     artwork: item.artwork, durationMs: item.durationMs, source: 'YOUTUBE',
     url: `https://www.youtube.com/watch?v=${item.videoId}` } : null;
 }
+/** An album's song rows often carry no picture or artist of their own: both are written at the top of the album. */
+export function albumTracks(album) {
+  const cover = largestArtwork(album?.header?.thumbnail?.contents);
+  const by = text(album?.header?.strapline_text_one);
+  return (album?.contents || []).map(track).filter(Boolean).map(t => ({ ...t, artist: t.artist || by, artwork: t.artwork || cover }));
+}
 const musicConfig = payload => payload?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
 /** YouTube Music's own label for a playable item: ATV (audio track), OMV/UGC (video), PODCAST_EPISODE. */
 export function videoType(node) {
