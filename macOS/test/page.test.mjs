@@ -614,4 +614,5 @@ test('a saved song without a picture uses its YouTube frame', () => {
   assert.match(app.run("onlineEntry('youtube', {id: 'yt:abcdefghijk', title: 'Song', artwork: ''}).art"), /i\.ytimg\.com\/vi\/abcdefghijk/);
   assert.equal(app.run("coverOf({id: 'yt:abcdefghijk', artwork: 'https://lh3.googleusercontent.com/a'})"), 'https://lh3.googleusercontent.com/a');
   assert.equal(app.run("coverOf({id: 'T'.repeat(22), provider: 'spotify', artwork: ''})"), '');
+  assert.match(app.run("artworkUrl(coverOf({id: 'yt:abcdefghijk'}), 544)"), /maxresdefault/);
 });
