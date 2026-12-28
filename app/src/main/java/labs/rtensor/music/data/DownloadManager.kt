@@ -28,7 +28,7 @@ data class DownloadProgress(val active: Map<String, Float> = emptyMap(), val fai
  * bounded byte ranges (Google's video servers refuse open-ended ones). A song only becomes a download
  * once every byte has arrived: partial files are never played.
  */
-class DownloadManager(private val store: DownloadStore, private val resolve: suspend (Track, Boolean) -> ResolvedAudio,
+class DownloadManager(private val store: DownloadStore, private val resolve: suspend (Track, Boolean, Set<String>) -> ResolvedAudio,
     private val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val onChange: () -> Unit = {}) {
@@ -64,10 +64,24 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
         val own = currentCoroutineContext()[Job]
         try {
             var failure: Exception? = null
-            for (attempt in 0..1) {
-                try { fetch(track, key, forceProof = attempt > 0); failure = null; break }
+            val refused = linkedSetOf<String>()
+            var retried = false
+            var forceProof = false
+            while (true) {
+                try { fetch(track, key, forceProof, refused); failure = null; break }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { failure = e; store.partFile(track).delete() }
+                catch (e: Exception) {
+                    // A cancelled download can fail late: its part file may already belong to a newer one.
+                    currentCoroutineContext().ensureActive()
+                    failure = e; store.partFile(track).delete()
+                    // A refused link: name its route so the next answer comes from another one, as playback does.
+                    if (e is Refused && e.status == 403 && e.path.isNotEmpty() && refused.size < MOST_ROUTES && refused.add(e.path)) continue
+                    if (retried) break
+                    retried = true
+                    // No route was left: the last try asks all of them again, as playback's last retry does.
+                    // A forced check would leave the plain account routes out.
+                    if (e is SourceException && refused.isNotEmpty()) refused.clear() else forceProof = true
+                }
             }
             failure?.let { error -> state.update { it.copy(failed = it.failed + (key to (error.message ?: "Download failed"))) } }
         } finally {
@@ -78,8 +92,8 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
         }
     }
 
-    private suspend fun fetch(track: Track, key: String, forceProof: Boolean) {
-        val audio = resolve(track, forceProof)
+    private suspend fun fetch(track: Track, key: String, forceProof: Boolean, refused: Set<String>) {
+        val audio = resolve(track, forceProof, refused.toSet())
         val part = store.partFile(track)
         part.delete()
         val total = if (audio.contentLength > 0) audio.contentLength else probeLength(audio)
@@ -117,7 +131,7 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
         val query = audio.url.substringAfter('?', "").split('&').filter { it.isNotEmpty() && it.substringBefore('=') != "range" }
         val url = base + "?" + (query + "range=$start-$end").joinToString("&")
         client.newCall(request(audio, url).build()).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("The server refused the download (${response.code}).")
+            if (!response.isSuccessful) throw Refused(audio.playbackPath, response.code)
             val body = response.body ?: throw IOException("The server sent nothing.")
             val buffer = ByteArray(64 * 1024)
             body.byteStream().use { input ->
@@ -134,7 +148,7 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
 
     private fun copyAll(audio: ResolvedAudio, out: java.io.OutputStream, progress: (Long) -> Unit) {
         client.newCall(request(audio, audio.url).build()).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("The server refused the download (${response.code}).")
+            if (!response.isSuccessful) throw Refused(audio.playbackPath, response.code)
             val body = response.body ?: throw IOException("The server sent nothing.")
             val buffer = ByteArray(64 * 1024); var read = 0L
             body.byteStream().use { input ->
@@ -156,5 +170,11 @@ class DownloadManager(private val store: DownloadStore, private val resolve: sus
         uri.scheme == "https" && uri.host?.endsWith(".googlevideo.com") == true && uri.path == "/videoplayback"
     }.getOrDefault(false)
 
-    companion object { const val CHUNK = 1_048_576L }
+    private class Refused(val path: String, val status: Int) : IOException("The server refused the download ($status).")
+
+    companion object {
+        const val CHUNK = 1_048_576L
+        /** More than the routes the engine has, so it is the engine that says when none is left. */
+        private const val MOST_ROUTES = 8
+    }
 }

@@ -56,7 +56,7 @@ class AuditRegressionTest {
                 .body(ByteArray((r[1] - r[0] + 1).toInt()).toResponseBody("audio/webm".toMediaType())).build()
         }.build()
         val store = DownloadStore(File(context.filesDir, folder).apply { deleteRecursively() })
-        return DownloadManager(store, { track, _ -> ResolvedAudio("https://r1.googlevideo.com/videoplayback?id=${track.title}", "audio/webm", emptyMap(), total) }, client) to store
+        return DownloadManager(store, { track, _, _ -> ResolvedAudio("https://r1.googlevideo.com/videoplayback?id=${track.title}", "audio/webm", emptyMap(), total) }, client) to store
     }
 
     @Test fun aCancelledDownloadStopsAskingForMore() {
@@ -78,6 +78,54 @@ class AuditRegressionTest {
         while (!store.has(track) && manager.progress.value.failed.isEmpty() && System.currentTimeMillis() < end) Thread.sleep(20)
         assertEquals(emptyMap<String, String>(), manager.progress.value.failed)
         assertTrue("The song is saved", store.has(track))
+    }
+
+    @Test fun aRefusedDownloadMovesToAnotherRoute() {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val url = chain.request().url
+            val (start, end) = url.queryParameter("range")!!.split('-').map(String::toLong)
+            // The first two routes serve the first part and then refuse, as YouTube does.
+            val code = if (start > 0 && url.queryParameter("route") != "WEB") 403 else 200
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("-")
+                .body(ByteArray((end - start + 1).toInt()).toResponseBody("audio/webm".toMediaType())).build()
+        }.build()
+        val store = DownloadStore(File(context.filesDir, "audit-refused").apply { deleteRecursively() })
+        val asked = java.util.Collections.synchronizedList(mutableListOf<Set<String>>())
+        val manager = DownloadManager(store, { _, _, refused ->
+            asked += refused
+            val route = listOf("VISIONOS", "YTMUSIC", "WEB").first { it !in refused }
+            ResolvedAudio("https://r1.googlevideo.com/videoplayback?route=$route", "audio/webm", emptyMap(), 2 * DownloadManager.CHUNK, route)
+        }, client)
+        val track = song(1)
+        manager.enqueue(listOf(track))
+        val end = System.currentTimeMillis() + 15_000
+        while (!store.has(track) && manager.progress.value.failed.isEmpty() && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertTrue("The song is saved: ${manager.progress.value.failed}", store.has(track))
+        assertEquals(listOf(emptySet(), setOf("VISIONOS"), setOf("VISIONOS", "YTMUSIC")), asked.toList())
+    }
+
+    @Test fun aDownloadRefusedOnEveryRouteAsksThemAllOnceMore() {
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val (start, end) = chain.request().url.queryParameter("range")!!.split('-').map(String::toLong)
+            val code = if (requests.incrementAndGet() <= 2) 403 else 200
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("-")
+                .body(ByteArray((end - start + 1).toInt()).toResponseBody("audio/webm".toMediaType())).build()
+        }.build()
+        val store = DownloadStore(File(context.filesDir, "audit-all-refused").apply { deleteRecursively() })
+        val forced = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
+        val manager = DownloadManager(store, { _, forceProof, refused ->
+            forced += forceProof
+            val route = listOf("VISIONOS", "WEB").firstOrNull { it !in refused }
+                ?: throw labs.rtensor.music.data.SourceException("MEDIA_REJECTED", "No route is left.")
+            ResolvedAudio("https://r1.googlevideo.com/videoplayback?route=$route", "audio/webm", emptyMap(), DownloadManager.CHUNK, route)
+        }, client)
+        val track = song(1)
+        manager.enqueue(listOf(track))
+        val end = System.currentTimeMillis() + 15_000
+        while (!store.has(track) && manager.progress.value.failed.isEmpty() && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertTrue("The song is saved: ${manager.progress.value.failed}", store.has(track))
+        assertEquals("No forced check: it would leave routes out", listOf(false, false, false, false), forced.toList())
     }
 
     // ---- queue limit -----------------------------------------------------------------------

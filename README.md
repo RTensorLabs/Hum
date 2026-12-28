@@ -457,7 +457,7 @@ code. The Android installer asks the user to confirm installation.
 
 ## Current release
 
-[Hum 0.4.0 beta 25](https://github.com/RTensorLabs/Hum/releases/tag/v0.4.0-beta.25) is the
+[Hum 0.4.0 beta 26](https://github.com/RTensorLabs/Hum/releases/tag/v0.4.0-beta.26) is the
 latest Android preview. See [CHANGELOG.md](CHANGELOG.md) for what changed in every beta,
 and [verification](VERIFICATION.md) for test results and current limits. Each release has
 its notes and a `SHA256SUMS` file; recent ones also attach the decoder source.

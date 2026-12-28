@@ -2,6 +2,12 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.26 (versionCode 70)
+
+### Fixed
+- When YouTube refuses a download, Hum now tries its other ways of getting the song, as it does when playing.
+- Songs without a picture of their own no longer show black bars above and below the video’s picture.
+
 ## 0.4.0-beta.25 (versionCode 69)
 
 ### Fixed

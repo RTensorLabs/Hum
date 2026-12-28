@@ -30,7 +30,8 @@ object ArtworkUrl {
         }
         if (uri.host in ytimgHosts) {
             // hqdefault (480x360) always exists; maxresdefault is missing for some uploads.
-            val name = when { target <= 240 -> "mqdefault"; target <= 544 -> "hqdefault"; else -> "maxresdefault" }
+            // It is 4:3, with black bars around a widescreen frame: a picture that came without them skips to the largest.
+            val name = when { target <= 240 -> "mqdefault"; target <= 544 && "/mqdefault." !in value -> "hqdefault"; else -> "maxresdefault" }
             return value.replace(ytimgName, "/$name.$1")
         }
         return value
@@ -39,6 +40,6 @@ object ArtworkUrl {
     /** A rendition that every YouTube video has, used when a larger one is missing. */
     fun safe(value: String): String {
         val uri = runCatching { URI(value) }.getOrNull() ?: return value
-        return if (uri.host in ytimgHosts) value.replace(ytimgName, "/hqdefault.$1") else value
+        return if (uri.host in ytimgHosts && "/mqdefault." !in value) value.replace(ytimgName, "/hqdefault.$1") else value
     }
 }
