@@ -41,8 +41,8 @@ android {
         applicationId = "labs.rtensor.music"
         minSdk = 28
         targetSdk = 35
-        versionCode = 68
-        versionName = "0.4.0-beta.24"
+        versionCode = 69
+        versionName = "0.4.0-beta.25"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "APPLE_NATIVE_INCLUDED", providers.gradleProperty("rtensorAppleJniDir").isPresent.toString())
         buildConfigField("boolean", "APPLE_RUNTIME_INCLUDED", providers.gradleProperty("rtensorAppleRuntimeAssetsDir").isPresent.toString())

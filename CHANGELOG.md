@@ -2,6 +2,12 @@
 
 All notable changes to Hum. Newest first. Every release adds an entry here and uses the same text as its GitHub release notes.
 
+## 0.4.0-beta.25 (versionCode 69)
+
+### Fixed
+- When a YouTube song stops with a loading error, Hum now tries again by itself and carries on from the same place. The error shows only if three tries fail.
+- Songs in an album show the album cover and artist when they have none of their own. Other YouTube songs without a picture show the video’s.
+
 ## 0.4.0-beta.24 (versionCode 68)
 
 ### Fixed

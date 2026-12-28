@@ -171,6 +171,25 @@ class MusicPlaybackService : MediaLibraryService() {
             player.prepare() // The item still names the Spotify song, so it is matched again.
             return true
         }
+        val retry = PlaybackRetry()
+        /** A YouTube song stopped while loading: load it again from where it was, without waiting for a tap on Retry. */
+        fun tryAgain(error: PlaybackException): Boolean {
+            val item = player.currentMediaItem ?: return false
+            val config = item.localConfiguration ?: return false
+            val key = config.customCacheKey ?: return false
+            if (sources.isRemote(key) || item.mediaMetadata.extras?.containsKey("local_master") == true) return false
+            val youtubeSong = YouTubeLink.normalize(config.uri.toString()) != null || item.mediaMetadata.extras?.getString("catalogue_track")
+                ?.let { runCatching { Track.fromJson(org.json.JSONObject(it)) }.getOrNull() }?.let(labs.rtensor.music.spotify.SpotifyTrackMatcher::pending) == true
+            if (!youtubeSong) return false
+            val attempt = retry.next(key, player.currentPosition.coerceAtLeast(0), error.errorCode, error) ?: return false
+            // The saved start of the song must go with its format, or two formats could be joined under one key.
+            cache.removeResource(key)
+            resolvedStreams.remove(key)
+            if (attempt == PlaybackRetry.Attempt.FRESH_ROUTES) paths.forget(key) else paths.forgetFormat(key)
+            AudioPipeline.clearReport()
+            player.prepare() // Position and play/pause are kept.
+            return true
+        }
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
                 if (eventTime.windowIndex != player.currentMediaItemIndex) return
@@ -233,9 +252,12 @@ class MusicPlaybackService : MediaLibraryService() {
             override fun onPlayerError(error: PlaybackException) {
                 // Classify here: the controller only receives the top-level cause.
                 AudioPipeline.reportFailure(error)
-                if (player.currentMediaItem?.localConfiguration?.customCacheKey?.let(::tryNextConnectedSource) != true && !tryAnotherRecording(error)) unplayable.skip(error)
+                if (player.currentMediaItem?.localConfiguration?.customCacheKey?.let(::tryNextConnectedSource) != true && !tryAnotherRecording(error) && !tryAgain(error)) unplayable.skip(error)
             }
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { AudioPipeline.clearReport(); confirmPlaying() }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason != androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) retry.reset()
+                AudioPipeline.clearReport(); confirmPlaying()
+            }
             override fun onPositionDiscontinuity(oldPosition: androidx.media3.common.Player.PositionInfo, newPosition: androidx.media3.common.Player.PositionInfo, reason: Int) {
                 // A song ended or was skipped: tell YouTube how much of it was heard.
                 if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION || reason == androidx.media3.common.Player.DISCONTINUITY_REASON_SKIP)
