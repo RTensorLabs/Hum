@@ -369,7 +369,7 @@ function onlineEntry(provider, item) {
   if (!item || typeof item.id !== "string" || typeof item.title !== "string") return null;
   const key = provider + ":" + item.id;
   onlineItems.set(key, {...item, provider});
-  const image = artImg(item.artwork, 544);
+  const image = artImg(coverOf(item), 544);
   return {key, item: onlineItems.get(key), subtitle: item.artist || item.subtitle || (item.kind === "browse" ? "" : item.kind) || "",
     art: image || I.note};
 }
@@ -1107,6 +1107,12 @@ function videoID(item) {
   return item?.videoId || (item?.id.startsWith("yt:") ? item.id.slice(3) : "");
 }
 
+// Songs kept from an album before albums carried their cover have none saved; YouTube has a frame for every
+// recording, which for an album song is that cover.
+function coverOf(item) {
+  return item.artwork || (item.provider !== "spotify" && /^yt:[\w-]{11}$/.test(item.id || "") ? `https://i.ytimg.com/vi/${item.id.slice(3)}/mqdefault.jpg` : "");
+}
+
 // Android's "More options" (⋮) glyph for song rows.
 
 function onlineLink(item) {
@@ -1131,7 +1137,7 @@ function openOnlineMenu(element, key) {
     ["Share", link ? [["onlineOpen", item.provider === "spotify" ? "Open in Spotify" : "Open in YouTube Music", "ext"],
       ["onlineCopy", "Copy link", "link"]] : []]
   ].filter(([, entries]) => entries.length);
-  const image = artImg(item.artwork, 240, false);
+  const image = artImg(coverOf(item), 240, false);
   const pop = $("pop");
   pop.innerHTML = `<div class="pop-head"><span class="cov album-art">${image || I.note}</span>
       <div class="ell"><b class="ell">${esc(item.title)}</b><span class="ell">${esc(item.artist || item.subtitle || "")}</span></div></div>`
@@ -1319,7 +1325,7 @@ function renderAppleMusicPlayer() {
   const isLibrary = source === "library";
   const isPreview = source === "preview";
   const item = onlineNow?.item;
-  const image = item ? artImg(item.artwork, 544, false) : "";
+  const image = item ? artImg(coverOf(item), 544, false) : "";
   if ($("nArt").dataset.art !== image) { $("nArt").dataset.art = image; $("nArt").innerHTML = image || I.note; }
   $("nArt").parentElement.disabled = !item;
   $("nTitle").textContent = item?.title || (isLibrary ? "Music Library" : isPreview ? "Preview" : "Apple Music");
@@ -1347,7 +1353,7 @@ function renderAppleMusicPlayer() {
 function renderOnlinePlayer() {
   const {item} = onlineNow;
   const {playing, loading, error} = onlinePlayback;
-  const image = artImg(item.artwork, 544, false);
+  const image = artImg(coverOf(item), 544, false);
   if ($("nArt").dataset.art !== image) { $("nArt").dataset.art = image; $("nArt").innerHTML = image || I.note; }
   $("nArt").parentElement.disabled = false;
   $("nTitle").textContent = item.title;
@@ -1371,7 +1377,7 @@ function renderOnlinePlayer() {
 
 function renderOnlineQueue() {
   const row = (item, index, current = false) => {
-    const image = artImg(item.artwork, 240);
+    const image = artImg(coverOf(item), 240);
     return `<div class="row${current ? " is-on" : ""}"><button class="main" data-do="playOnlineQueued" data-index="${index}">
       <span class="cov album-art">${image || I.note}</span>
       <span class="two"><b class="ell">${esc(item.title)}</b><span class="ell">${esc(item.artist || "")}</span></span>
@@ -1421,7 +1427,7 @@ let roomKey = null;
 function roomTrack() {
   if (onlineNow) {
     const item = onlineNow.item;
-    const image = artImg(item.artwork, 1200, false);
+    const image = artImg(coverOf(item), 1200, false);
     const playback = onlineNow.useAppleMusic ? appleMusicPlayback : onlinePlayback;
     // Match Android's catalogue duration. Use the player clock's duration only
     // when the catalogue didn't report a length and we're playing the full track.
@@ -1481,7 +1487,7 @@ function roomPage() {
 function roomNext() {
   const rows = onlineNow
     ? onlineQueue.slice(onlineIndex + 1, onlineIndex + 4).map((item, i) => ({do: "playOnlineQueued", id: "", index: onlineIndex + 1 + i,
-      title: item.title, artist: item.artist || "", art: `<span class="cov album-art">${artImg(item.artwork, 240) || I.note}</span>`}))
+      title: item.title, artist: item.artist || "", art: `<span class="cov album-art">${artImg(coverOf(item), 240) || I.note}</span>`}))
     : state.queue.slice(0, 3).map((id, index) => tracks.get(id) && {do: "playQueued", id, index,
       title: tracks.get(id).title, artist: tracks.get(id).artist || "", art: albumArt(albumFor(tracks.get(id)), "cov")}).filter(Boolean);
   if (!rows.length) return "";
