@@ -21,6 +21,15 @@
       },
       "versions": [
         {
+          "version": "0.1.3",
+          "buildVersion": "4",
+          "date": "2026-12-28",
+          "localizedDescription": "Album songs now show their cover and artist.",
+          "downloadURL": "https://github.com/RTensorLabs/Hum/releases/download/v0.1.3-ios/Hum.ipa",
+          "size": 652034,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.1.2",
           "buildVersion": "3",
           "date": "2026-12-24",
